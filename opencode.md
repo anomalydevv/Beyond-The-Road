@@ -82,6 +82,7 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
       ekrandan ışın + en yakın isabet (`RayHit`).
 - [x] Ucuz gerçekçi yüzey shader'ı + `PrimitiveFactory` (küre/blok, shader otomatik).
 - [x] `--selftest` (gizli pencere) ve `run.bat --selftest` ile uçtan uca doğrulama.
+- [x] Ana pencere: yazılar kaldırıldı, yüzey shader'lı dönen küp (`bootstrap.run`).
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 

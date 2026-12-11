@@ -19,17 +19,31 @@ class Shape:
     surface: Any
     color: Color
 
-    def draw(self, position: Sequence[float], scale: float = 1.0, camera=None) -> None:
+    def draw(
+        self,
+        position: Sequence[float],
+        scale: float = 1.0,
+        camera=None,
+        axis: Sequence[float] = None,
+        angle: float = 0.0,
+    ) -> None:
         rl = require()
-        _LOG.debug("Shape.draw(%s, scale=%s)", position, scale)
+        _LOG.debug("Shape.draw(%s, scale=%s, angle=%s)", position, scale, angle)
         if camera is not None:
             self.surface.update(camera)
-        rl.draw_model(
-            self.model,
-            rl.Vector3(float(position[0]), float(position[1]), float(position[2])),
-            float(scale),
-            rl.Color(*self.color),
-        )
+        origin = rl.Vector3(float(position[0]), float(position[1]), float(position[2]))
+        tint = rl.Color(*self.color)
+        if axis is not None:
+            rl.draw_model_ex(
+                self.model,
+                origin,
+                rl.Vector3(float(axis[0]), float(axis[1]), float(axis[2])),
+                float(angle),
+                rl.Vector3(float(scale), float(scale), float(scale)),
+                tint,
+            )
+        else:
+            rl.draw_model(self.model, origin, float(scale), tint)
 
     def unload(self) -> None:
         _LOG.info("Shape.unload")

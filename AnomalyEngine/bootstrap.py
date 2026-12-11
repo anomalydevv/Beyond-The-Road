@@ -10,6 +10,7 @@ from .wrappers._raylib import require
 
 def run() -> int:
     log = LogManager.get()
+    rl = require()
     window = Window(960, 540, "Beyond The Road")
     try:
         window.open()
@@ -19,14 +20,33 @@ def run() -> int:
         return 1
 
     window.set_target_fps(60)
+    surface = SurfaceShader()
+    shapes = []
     try:
+        surface.load()
+        factory = PrimitiveFactory(surface)
+        cube = factory.block(1.4, 1.4, 1.4, color=(100, 150, 210))
+        shapes.append(cube)
+
+        camera = rl.Camera3D(
+            rl.Vector3(3.2, 2.6, 3.6),
+            rl.Vector3(0.0, 0.0, 0.0),
+            rl.Vector3(0.0, 1.0, 0.0),
+            55.0,
+            rl.CAMERA_PERSPECTIVE,
+        )
         while window.is_open():
+            angle = rl.get_time() * 45.0
             Drawing.begin()
             Drawing.clear(24, 26, 32)
-            Drawing.text("Beyond The Road", 24, 24, 40, 245, 245, 245)
-            Drawing.text("engine iskeleti calisiyor", 24, 74, 20, 150, 200, 255)
+            rl.begin_mode_3d(camera)
+            cube.draw((0.0, 0.0, 0.0), 1.0, camera, axis=(0.0, 1.0, 0.0), angle=angle)
+            rl.end_mode_3d()
             Drawing.end()
     finally:
+        for shape in shapes:
+            shape.unload()
+        surface.unload()
         window.close()
     return 0
 
@@ -65,7 +85,7 @@ def selftest() -> int:
             Drawing.clear(18, 20, 26)
             rl.begin_mode_3d(camera)
             shapes[0].draw((0.0, 0.6, 0.0), 1.0, camera)
-            shapes[1].draw((1.4, 0.5, 0.0), 1.0, camera)
+            shapes[1].draw((1.4, 0.5, 0.0), 1.0, camera, axis=(0.0, 1.0, 0.0), angle=30.0)
             rl.end_mode_3d()
             Drawing.end()
     except Exception as exc:
