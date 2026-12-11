@@ -39,6 +39,27 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - `bootstrap.py` artık doğrudan pyray yerine sarmalayıcıları kullanır.
 - `main.py` oturumu `session_start`/`session_end` ile sarar; kritik hata loglanır.
 
+## Sarmalanacaklar (henüz sarmansız) — KURAL: yeni raylib API'si kullanmadan önce sarmalayıcı ekle
+
+- `Camera3D` + `begin_mode_3d/end_mode_3d` (şu an `bootstrap.selftest` ham pyray kullanıyor).
+- `Model` / `Material` / `Texture` sarmalayıcıları (mesh üretici Model'i içeride kuruyor).
+- Ses: `init_audio_device`, `Sound`, `Music`.
+- 2D/3D şekiller, image/texture, `RenderTexture`.
+- Zamanlama/animasyon: `get_frame_time`, `get_fps`.
+- Asset yükleme: `load_model`, `load_texture`, `load_font`.
+- Raycast dışı çarpışmalar: box-box, sphere-sphere.
+- Not: `PrimitiveFactory`/`Shape` şu an `Any` tipiyle `SurfaceShader` alır (döngüsel import olmasın diye).
+
+## Yüzey shader + küre/blok üretici
+
+- `AnomalyEngine/effects/surface.py` — `SurfaceShader`: tek geçişli, ucuz gerçekçi aydınlatma
+  (güneş + hemispheric ambient + spec + rim + sis). `load()`, `apply_to(model)`, `update(camera)`,
+  `set_light`, `set_fog`, `unload`. Shader dosyaları: `shaders/surface.vs|fs`.
+- `AnomalyEngine/wrappers/meshes.py` — `PrimitiveFactory.sphere(...)` / `.block(...)`: mesh üretir,
+  modeli kurar, yüzey shader'ını **otomatik** uygular; `Shape.draw(position, scale, camera)`.
+- `main.py --selftest` (veya `run.bat --selftest`): gizli pencerede shader + küre + blok doğrular,
+  etkileşimsiz çıkar. Güncellemeyi atlar.
+
 ## Dosya haritası
 
 - `main.py` — launcher: update → bootstrap (oyun).
@@ -57,6 +78,8 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] `Shader` sarmalayıcısı + ışın/lazer efekti (`effects/beam.py`, `shaders/beam.*`).
 - [x] `Raycaster` sarmalayıcısı (`wrappers/raycast.py`): gerçek 3D raycast (küre/kutu/üçgen/mesh),
       ekrandan ışın + en yakın isabet (`RayHit`).
+- [x] Ucuz gerçekçi yüzey shader'ı + `PrimitiveFactory` (küre/blok, shader otomatik).
+- [x] `--selftest` (gizli pencere) ve `run.bat --selftest` ile uçtan uca doğrulama.
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 

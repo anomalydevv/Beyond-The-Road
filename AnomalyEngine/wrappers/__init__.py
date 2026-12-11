@@ -2,8 +2,18 @@
 
 from .drawing import Drawing
 from .input import Input
+from .meshes import PrimitiveFactory, Shape
 from .raycast import Raycaster, RayHit
 from .shader import Shader
 from .window import Window
 
-__all__ = ["Window", "Drawing", "Input", "Shader", "Raycaster", "RayHit"]
+__all__ = [
+    "Window",
+    "Drawing",
+    "Input",
+    "Shader",
+    "Raycaster",
+    "RayHit",
+    "PrimitiveFactory",
+    "Shape",
+]

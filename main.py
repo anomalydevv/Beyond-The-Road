@@ -46,7 +46,8 @@ def main(argv) -> int:
 
     exit_code = 1
     try:
-        skip_update = "--skip-update" in argv or "--no-update" in argv
+        selftest = "--selftest" in argv
+        skip_update = selftest or "--skip-update" in argv or "--no-update" in argv
         if not skip_update:
             try:
                 _run_update(log)
@@ -55,7 +56,7 @@ def main(argv) -> int:
 
         from AnomalyEngine import bootstrap
 
-        exit_code = bootstrap.run()
+        exit_code = bootstrap.selftest() if selftest else bootstrap.run()
         return exit_code
     except Exception as exc:
         log.error("kritik hata: %s", exc)

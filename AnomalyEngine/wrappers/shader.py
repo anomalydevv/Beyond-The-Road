@@ -49,6 +49,16 @@ class Shader:
             self._shader, self._location(name), rl.Vector2(float(x), float(y)), rl.SHADER_UNIFORM_VEC2
         )
 
+    def set_vec3(self, name: str, x: float, y: float, z: float) -> None:
+        rl = require()
+        _LOG.debug("Shader.set_vec3(%s)", name)
+        rl.set_shader_value(
+            self._shader,
+            self._location(name),
+            rl.Vector3(float(x), float(y), float(z)),
+            rl.SHADER_UNIFORM_VEC3,
+        )
+
     def set_vec4(self, name: str, x: float, y: float, z: float, w: float) -> None:
         rl = require()
         _LOG.debug("Shader.set_vec4(%s)", name)
@@ -75,3 +85,8 @@ class Shader:
     def _require_loaded(self) -> None:
         if self._shader is None:
             raise RuntimeError("shader yuklenmedi; once load() cagirin")
+
+    @property
+    def raw(self):
+        self._require_loaded()
+        return self._shader
