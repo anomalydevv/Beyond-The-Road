@@ -38,3 +38,20 @@ class Window:
         _LOG.info("Window.close")
         require().close_window()
         self._opened = False
+
+    @staticmethod
+    def frame_time() -> float:
+        return float(require().get_frame_time())
+
+    @staticmethod
+    def time() -> float:
+        return float(require().get_time())
+
+    @staticmethod
+    def fps() -> int:
+        return int(require().get_fps())
+
+    @staticmethod
+    def screen_size():
+        rl = require()
+        return int(rl.get_screen_width()), int(rl.get_screen_height())

@@ -1,4 +1,4 @@
-"""Girdi sarmalayıcısı."""
+﻿"""Girdi sarmalayÄ±cÄ±sÄ±."""
 
 from __future__ import annotations
 
@@ -37,3 +37,59 @@ class Input:
     @staticmethod
     def char_pressed() -> int:
         return int(require().get_char_pressed())
+
+    @staticmethod
+    def movement_axis():
+        rl = require()
+        x = 0.0
+        z = 0.0
+        if rl.is_key_down(rl.KEY_W):
+            z -= 1.0
+        if rl.is_key_down(rl.KEY_S):
+            z += 1.0
+        if rl.is_key_down(rl.KEY_A):
+            x -= 1.0
+        if rl.is_key_down(rl.KEY_D):
+            x += 1.0
+        return x, z
+
+    @staticmethod
+    def run_down() -> bool:
+        rl = require()
+        return bool(rl.is_key_down(rl.KEY_LEFT_SHIFT) or rl.is_key_down(rl.KEY_RIGHT_SHIFT))
+
+    @staticmethod
+    def jump_pressed() -> bool:
+        return bool(require().is_key_pressed(require().KEY_SPACE))
+
+    @staticmethod
+    def ragdoll_pressed() -> bool:
+        return bool(require().is_key_pressed(require().KEY_R))
+
+    @staticmethod
+    def view_toggle_pressed() -> bool:
+        return bool(require().is_key_pressed(require().KEY_V))
+
+    @staticmethod
+    def escape_pressed() -> bool:
+        return bool(require().is_key_pressed(require().KEY_ESCAPE))
+
+    @staticmethod
+    def mouse_delta():
+        delta = require().get_mouse_delta()
+        return float(delta.x), float(delta.y)
+
+    @staticmethod
+    def set_mouse_position(x: float, y: float) -> None:
+        require().set_mouse_position(int(x), int(y))
+
+    @staticmethod
+    def hide_cursor() -> None:
+        rl = require()
+        rl.disable_cursor()
+        rl.set_mouse_position(rl.get_screen_width() // 2, rl.get_screen_height() // 2)
+
+    @staticmethod
+    def show_cursor() -> None:
+        require().enable_cursor()
+

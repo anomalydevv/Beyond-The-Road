@@ -12,9 +12,10 @@ from AnomalyEngine.wrappers._raylib import require
 
 from GameCore import ui
 from GameCore.character_preview import CharacterPreview
-from GameCore.screens.lab_screen import LabScreen
+from GameCore.scene_manager import SceneManager
 from GameCore.screens.main_screen import MainScreen
 from GameCore.screens.settings_screen import SettingsScreen
+from GameCore.screens.test_scene import TestScene
 from GameCore.screens.together_screen import TogetherScreen
 from GameCore.screens.transition import LoadingTransition
 from GameCore.screens.worlds_screen import WorldsScreen
@@ -39,8 +40,9 @@ class MainMenu:
             "settings": SettingsScreen(self._root, self._settings),
             "worlds": WorldsScreen(self._root),
             "together": TogetherScreen(),
-            "lab": LabScreen(self._root),
         }
+        self._scene_manager = SceneManager()
+        self._scene_manager.register("test", TestScene(self._root))
         self._current_key = "main"
         self._current = self._screens["main"]
 
@@ -80,6 +82,7 @@ class MainMenu:
         if self._video is not None:
             self._video.unload()
             self._video = None
+        self._scene_manager.unload_all()
         for screen in self._screens.values():
             screen.unload()
         if self._preview is not None:
@@ -98,12 +101,17 @@ class MainMenu:
         if self._video is not None:
             self._video.update()
 
+        if self._current_key == "game":
+            self._scene_manager.update()
+            if self._scene_manager.poll_action() == "back":
+                self._go("main")
+            return
+
         if self._transition is not None:
             self._transition.update()
             if self._transition.done:
                 self._transition = None
-                self._screens["lab"].set_world(self._pending_world)
-                self._go("lab")
+                self._start_game(self._pending_world)
             return
 
         self._current.update()
@@ -114,6 +122,8 @@ class MainMenu:
         if isinstance(action, tuple):
             if action[0] == "create":
                 self._start_create(action[1])
+            elif action[0] == "play":
+                self._start_game(action[1])
             return
 
         if action == "quit":
@@ -124,6 +134,10 @@ class MainMenu:
             self._go(action)
 
     def draw(self) -> None:
+        if self._current_key == "game":
+            self._scene_manager.draw()
+            return
+
         rl = require()
         width = rl.get_screen_width()
         height = rl.get_screen_height()
@@ -144,6 +158,12 @@ class MainMenu:
         if self._transition is not None:
             self._transition.draw()
 
+    def _start_game(self, name: str) -> None:
+        self._pending_world = name
+        self._scene_manager.switch("test", world_name=name)
+        self._current_key = "game"
+        _LOG.info("oyun basladi: %s", name)
+
     def _start_create(self, name: str) -> None:
         rl = require()
         worlds = self._screens["worlds"]
@@ -159,4 +179,5 @@ class MainMenu:
         self._current_key = key
         self._current = self._screens[key]
         self._current.on_enter()
+
 

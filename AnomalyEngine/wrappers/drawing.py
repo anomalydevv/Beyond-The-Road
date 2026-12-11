@@ -70,3 +70,45 @@ class Drawing:
     def end_blend_additive() -> None:
         _LOG.debug("Drawing.end_blend_additive")
         require().end_blend_mode()
+
+    @staticmethod
+    def line_3d(start, end, red: int = 255, green: int = 255, blue: int = 255, alpha: int = 255) -> None:
+        rl = require()
+        rl.draw_line_3d(
+            rl.Vector3(float(start[0]), float(start[1]), float(start[2])),
+            rl.Vector3(float(end[0]), float(end[1]), float(end[2])),
+            rl.Color(int(red), int(green), int(blue), int(alpha)),
+        )
+
+    @staticmethod
+    def line(x1: float, y1: float, x2: float, y2: float, red: int = 255, green: int = 255, blue: int = 255, alpha: int = 255) -> None:
+        require().draw_line(int(x1), int(y1), int(x2), int(y2), require().Color(int(red), int(green), int(blue), int(alpha)))
+
+    @staticmethod
+    def rect_outline(
+        x: float, y: float, width: float, height: float, thickness: float = 1.0,
+        red: int = 255, green: int = 255, blue: int = 255, alpha: int = 255,
+    ) -> None:
+        rl = require()
+        rl.draw_rectangle_lines_ex(
+            rl.Rectangle(float(x), float(y), float(width), float(height)),
+            float(thickness),
+            rl.Color(int(red), int(green), int(blue), int(alpha)),
+        )
+
+    @staticmethod
+    def text_font(font, value: str, x: float, y: float, size: float, spacing: float,
+                  red: int = 255, green: int = 255, blue: int = 255, alpha: int = 255) -> None:
+        rl = require()
+        color = rl.Color(int(red), int(green), int(blue), int(alpha))
+        if font is None:
+            rl.draw_text(str(value), int(x), int(y), int(size), color)
+        else:
+            rl.draw_text_ex(font, str(value), rl.Vector2(float(x), float(y)), float(size), float(spacing), color)
+
+    @staticmethod
+    def measure_font(font, value: str, size: float, spacing: float) -> int:
+        rl = require()
+        if font is None:
+            return int(rl.measure_text(str(value), int(size)))
+        return int(rl.measure_text_ex(font, str(value), float(size), float(spacing)).x)

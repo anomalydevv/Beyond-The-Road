@@ -3,6 +3,18 @@
 Python + pyray/raylib. The Long Drive tarzı araba fiziği ve sonsuz dünya.
 Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncellemesi.
 
+## KESİN KURAL — Raylib doğrudan kullanılmaz
+
+- **GameCore ve tüm oyun kodu pyray/raylib fonksiyonlarını doğrudan çağıramaz.**
+- Her raylib işlemi `AnomalyEngine/wrappers/` altındaki bir sarmalayıcıdan geçer.
+- Gereken sarmalayıcı yoksa **önce yeni sarmalayıcı yazılır**, sonra oyun kodu onu kullanır.
+- İstisna: yalnızca sarmalayıcı katmanının kendisi (`AnomalyEngine/wrappers/`) ve asset üretim araçları.
+- `GameCore/ui.py` artık doğrudan raylib çağırmaz; çizimleri `Drawing` sarmalayıcısı üzerinden yapar.
+- Mevcut doğrudan çağrılar teknik borçtur; o dosyaya dokunulduğunda sarmalayıcıya taşınır.
+- Hazır sarmalayıcılar: `Window` (frame_time/time/fps/size), `Input` (hareket/aksiyon/mouse/cursor),
+  `Drawing` (2D + line_3d), `Camera3D`, `Shader`, `AnimatedModel`, `ModelLoader`, `PrimitiveFactory`,
+  `Raycaster`, `VideoPlayer`, `Font`, `RenderTexture`.
+
 ## Kesin mimari kuralları
 
 - **God class / god file YOK.** Her sınıfın tek sorumluluğu; her dosya tek konu.
@@ -124,6 +136,15 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - Akış: dünya oluştur → geçiş animasyonu → laboratuvar (dünya adıyla).
 - Ana menü ön izlemesi artık `Idle` animasyonunu oynatır.
 
+## Test sahnesi + sahne yöneticisi
+
+- `GameCore/scene_manager.py` — `SceneManager`: sahneleri kaydeder, tembel yükler, switch/update/draw,
+  `exit_current` ile temiz çıkar.
+- `GameCore/screens/test_scene.py` — **Test Sahnesi**: FPS kontrolcü (varsayılan), **V ile GTA benzeri
+  dış bakış**. Mouse look, WASD, SHIFT koş, SPACE zıpla, R ragdoll, ESC çıkış. HUD'da mod + FPS sayacı.
+- Dünyalar ekranında **OYNA** butonu: seçili dünyayı Test Sahnesi'nde başlatır. OLUŞTUR → geçiş → oyun.
+- FPS modunda karakter gizlenir (kafa içi görüntü olmasın diye), 3. şahısta görünür.
+
 ## Dosya haritası
 
 - `main.py` — launcher: update → bootstrap (oyun).
@@ -153,6 +174,8 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] Yüksek çözünürlüklü Chakra Petch fontu; tüm metinler font üzerinden.
 - [x] Quaternius CC0 animasyonlu karakter (GLB) + ana menüde render texture ön izlemesi.
 - [x] Rig animasyon sistemi (AnimatedModel) + Character (walk/run/jump/ragdoll) + 3D Test Alani.
+- [x] Kural: raylib doğrudan yasak; yeni sarmalayıcılar (Camera3D, Input aksiyon, Window time/fps).
+- [x] SceneManager + TestScene (FPS kontrolcü, V dış bakış, FPS sayacı) + dünyalar ekranında OYNA.
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 

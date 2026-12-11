@@ -1,4 +1,4 @@
-"""Dünyalar ekranı: dünya listesi + yeni dünya oluşturma (isim girişi)."""
+﻿"""DÃ¼nyalar ekranÄ±: dÃ¼nya listesi + yeni dÃ¼nya oluÅŸturma (isim giriÅŸi)."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ class WorldsScreen:
         self._hover_row = -1
         self._hover_back = False
         self._hover_create = False
+        self._hover_play = False
         self._focus = False
         self._name = ""
         self._action = None
@@ -71,6 +72,7 @@ class WorldsScreen:
         self._hover_row = self._hovered_row(width, height, mouse.x, mouse.y)
         self._hover_back = ui.point_in(self._back_rect(width, height), mouse.x, mouse.y)
         self._hover_create = ui.point_in(self.create_button_rect(width, height), mouse.x, mouse.y)
+        self._hover_play = ui.point_in(self._play_rect(width, height), mouse.x, mouse.y)
 
         if not Input.mouse_button_pressed(rl.MOUSE_BUTTON_LEFT):
             return
@@ -82,6 +84,8 @@ class WorldsScreen:
 
         if self._hover_row >= 0:
             self._selected = self._hover_row
+        elif self._hover_play and self._worlds:
+            self._action = ("play", self._selected_world_name())
         elif self._hover_back:
             self._action = "back"
         elif self._hover_create and self._name.strip():
@@ -143,6 +147,12 @@ class WorldsScreen:
             enabled=bool(self._name.strip()),
         )
 
+        ui.draw_button(
+            self._play_rect(width, height),
+            "OYNA",
+            self._hover_play,
+            enabled=bool(self._worlds),
+        )
         ui.draw_button(self._back_rect(width, height), "GERI", self._hover_back)
 
     def create_button_rect(self, width: int, height: int):
@@ -198,10 +208,20 @@ class WorldsScreen:
         panel = self._create_panel_rect(width, height)
         return rl.Rectangle(panel.x + 24, panel.y + 66, panel.width - 48, 48)
 
+    def _play_rect(self, width: int, height: int):
+        rl = require()
+        return rl.Rectangle(int(width * 0.075), height - 96, 170, 48)
+
+    def _selected_world_name(self) -> str:
+        if 0 <= self._selected < len(self._worlds):
+            return self._worlds[self._selected].name
+        return ""
+
     def _back_rect(self, width: int, height: int):
         rl = require()
-        return rl.Rectangle(int(width * 0.075), height - 96, 180, 48)
+        return rl.Rectangle(int(width * 0.075) + 186, height - 96, 150, 48)
 
     @staticmethod
     def _visible_rows(height: int) -> int:
         return max(1, int((height * 0.62 - 32) / (_ROW_HEIGHT + _ROW_GAP)))
+

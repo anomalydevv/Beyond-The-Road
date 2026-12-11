@@ -1,4 +1,4 @@
-"""Ucuz (tek geçiş) gerçekçi yüzey shader'ı: güneş + hemispheric ambient + spec + rim + sis."""
+﻿"""Ucuz (tek geÃ§iÅŸ) gerÃ§ekÃ§i yÃ¼zey shader'Ä±: gÃ¼neÅŸ + hemispheric ambient + spec + rim + sis."""
 
 from __future__ import annotations
 
@@ -54,7 +54,8 @@ class SurfaceShader:
 
     def update(self, camera) -> None:
         self._require_loaded()
-        position = camera.position
+        raw_camera = getattr(camera, "raw", camera)
+        position = raw_camera.position
         self._shader.set_vec3("u_camera", position.x, position.y, position.z)
         self._shader.set_vec3("u_sun", *self.sun)
         self._shader.set_vec3("u_sunColor", *self.sun_color)
@@ -80,3 +81,4 @@ class SurfaceShader:
     def _require_loaded(self) -> None:
         if not self._loaded:
             raise RuntimeError("SurfaceShader yuklenmedi; once load() cagirin")
+

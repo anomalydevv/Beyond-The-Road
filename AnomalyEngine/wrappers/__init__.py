@@ -1,6 +1,7 @@
 """raylib/pyray sarmalayıcıları (her metot LogManager'a bilgi verir)."""
 
 from .animation import AnimatedModel, AnimationClip
+from .camera import Camera3D
 from .drawing import Drawing
 from .font import Font
 from .input import Input
@@ -28,4 +29,5 @@ __all__ = [
     "RenderTexture",
     "AnimatedModel",
     "AnimationClip",
+    "Camera3D",
 ]
