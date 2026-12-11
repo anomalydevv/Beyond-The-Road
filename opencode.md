@@ -1,0 +1,53 @@
+# Beyond The Road — Kalıcı Notlar
+
+Python + pyray/raylib. The Long Drive tarzı araba fiziği ve sonsuz dünya.
+Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncellemesi.
+
+## Kesin mimari kuralları
+
+- **God class / god file YOK.** Her sınıfın tek sorumluluğu; her dosya tek konu.
+- Motor katmanı: `AnomalyEngine/` (config, updater, bootstrap, ileride rendering/physics/input).
+- Oyun mekanikleri: `GameCore/` (araba fiziği, dünya üretimi, gameplay — şimdilik boş paket).
+- Oyun kodu bu sürümde yazılmadı; sadece güncelleme sistemi + iskelet.
+
+## Güncelleme sistemi (onaylı kararlar)
+
+- Yöntem: **commit SHA tabanlı**. `api.github.com/repos/anomalydevv/Beyond-The-Road/commits/main`
+  ile uzak SHA okunur, `version.json` ile karşılaştırılır.
+- Fark varsa o SHA'nın zipball'ı indirilir, güvenli biçimde açılır, sadece beyaz listedeki
+  yollar değiştirilir; `version.json` güncellenir; süreç yeni kodla yeniden başlar (`os.execv`).
+- Tamamen otomatik, onay sorusu yok. Dev için `--skip-update` bayrağı var.
+- Ağ/zip hatasında **eski sürümle açılır** (asla bloklamaz). Log: `logs/updater.log`.
+- Korunan yollar: `saves/`, `logs/`, `version.json`, `config.local.json`, `.git`.
+- Değiştirilebilir kökler: `AnomalyEngine/`, `GameCore/`, `assets/`, `main.py`, `run.bat`,
+  `requirements.txt`, `README.md`.
+- Yedek: her güncellemede `.backup/<zaman>/`; son 2 yedek tutulur.
+- Güvenlik: sabit repo/branch, zip traversal reddi, boyut sınırı, opsiyonel `GITHUB_TOKEN`.
+
+## Dosya haritası
+
+- `main.py` — launcher: update → bootstrap (oyun).
+- `run.bat` — py3/py/python/python3/py3 otomatik algılama, raylib otomatik kurulum.
+- `AnomalyEngine/config.py` — `UpdateConfig` (tek yerden yapılandırma).
+- `AnomalyEngine/update/` — `github_client`, `version_store`, `installer`, `updater`, `models`.
+- `AnomalyEngine/bootstrap.py` — geçici doğrulama penceresi (oyun mantığı değil).
+- `GameCore/` — oyun mekanikleri için rezerve boş paket.
+
+## Görev kaydı
+
+- [x] Mimari + güncelleme planı (onaylandı).
+- [x] Scaffold: config, update paketi, main, bootstrap, GameCore, requirements, .gitignore.
+- [x] `run.bat` (otomatik Python algılama + kütüphane kurulumu).
+- [ ] `git init` + remote + ilk commit + push (kullanıcı auth'u gerekli).
+- [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
+
+## Notlar
+
+- Güncelleme oyun açılmadan, raylib import edilmeden önce çalışır → bozuk güncelleme oyunu kilitlemez.
+- Okul bilgisayarı: pip `--user` + `--break-system-packages` fallback kullanılır.
+- Gizli bilgi/anahtar commit edilmez; `GITHUB_TOKEN` yalnızca env'den okunur.
+
+## Sonraki adım
+
+Oyun iskeleti: `AnomalyEngine/bootstrap.py` penceresini gerçek motor döngüsüne çevir,
+GameCore'a araç fiziği ve sonsuz dünya modüllerini ayrı sınıflar olarak ekle.
