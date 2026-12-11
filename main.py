@@ -6,7 +6,7 @@ Akış: günlük oturumu başlat -> güncelleme -> (gerekirse yeniden başlat) -
 
 from __future__ import annotations
 
-import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -24,7 +24,7 @@ from AnomalyEngine.update.updater import Updater  # noqa: E402
 from AnomalyEngine.update.version_store import VersionStore  # noqa: E402
 
 
-def _run_update(log: LogManager) -> None:
+def _run_update(log: LogManager) -> bool:
     config = UpdateConfig.default(ROOT)
     updater = Updater(
         config=config,
@@ -35,9 +35,10 @@ def _run_update(log: LogManager) -> None:
     result = updater.run()
     log.info("guncelleme durumu: %s (%s)", result.status.value, result.message)
     if result.status is UpdateStatus.UPDATED and result.restart_required:
-        log.info("yeniden baslatiliyor (yeni surum)")
+        log.info("yeniden baslatilacak (yeni surum)")
         print("[updater] güncellendi. Yeniden başlatılıyor...")
-        os.execv(sys.executable, [sys.executable, str(ROOT / "main.py"), "--skip-update"])
+        return True
+    return False
 
 
 def main(argv) -> int:
@@ -48,11 +49,19 @@ def main(argv) -> int:
     try:
         selftest = "--selftest" in argv
         skip_update = selftest or "--skip-update" in argv or "--no-update" in argv
+        restart = False
         if not skip_update:
             try:
-                _run_update(log)
+                restart = _run_update(log)
             except Exception as exc:  # güncelleme asla oyunu bloklamaz
                 log.warning("guncelleme atlandi: %s", exc)
+
+        if restart:
+            # os.execv Windows'ta bosluklu yolu bozar; subprocess list ile guvenli.
+            exit_code = subprocess.call(
+                [sys.executable, str(ROOT / "main.py"), "--skip-update"], cwd=str(ROOT)
+            )
+            return exit_code
 
         from AnomalyEngine import bootstrap
 

@@ -17,6 +17,8 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - Fark varsa o SHA'nın zipball'ı indirilir, güvenli biçimde açılır, sadece beyaz listedeki
   yollar değiştirilir; `version.json` güncellenir; süreç yeni kodla yeniden başlar (`os.execv`).
 - Tamamen otomatik, onay sorusu yok. Dev için `--skip-update` bayrağı var.
+- Güncelleme sonrası yeniden başlatma `subprocess.call([python, main.py, "--skip-update"])` ile
+  yapılır (Windows'ta boşluklu yol `os.execv` ile bozuluyordu — düzeltildi).
 - Ağ/zip hatasında **eski sürümle açılır** (asla bloklamaz). Log: `logs/updater.log`.
 - Korunan yollar: `saves/`, `logs/`, `version.json`, `config.local.json`, `.git`.
 - Değiştirilebilir kökler: `AnomalyEngine/`, `GameCore/`, `assets/`, `main.py`, `run.bat`,
