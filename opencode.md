@@ -8,7 +8,8 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - **GameCore ve tüm oyun kodu pyray/raylib fonksiyonlarını doğrudan çağıramaz.**
 - Her raylib işlemi `AnomalyEngine/wrappers/` altındaki bir sarmalayıcıdan geçer.
 - Gereken sarmalayıcı yoksa **önce yeni sarmalayıcı yazılır**, sonra oyun kodu onu kullanır.
-- İstisna: yalnızca sarmalayıcı katmanının kendisi (`AnomalyEngine/wrappers/`) ve asset üretim araçları.
+- İstisna: yalnızca **AnomalyEngine motor katmanı** (`AnomalyEngine/wrappers/`, `rig.py`, `effects/`)
+  doğrudan raylib çağırabilir. GameCore asla.
 - `GameCore/ui.py` artık doğrudan raylib çağırmaz; çizimleri `Drawing` sarmalayıcısı üzerinden yapar.
 - Mevcut doğrudan çağrılar teknik borçtur; o dosyaya dokunulduğunda sarmalayıcıya taşınır.
 - Hazır sarmalayıcılar: `Window` (frame_time/time/fps/size), `Input` (hareket/aksiyon/mouse/cursor),
@@ -176,6 +177,7 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] Rig animasyon sistemi (AnimatedModel) + Character (walk/run/jump/ragdoll) + 3D Test Alani.
 - [x] Kural: raylib doğrudan yasak; yeni sarmalayıcılar (Camera3D, Input aksiyon, Window time/fps).
 - [x] SceneManager + TestScene (FPS kontrolcü, V dış bakış, FPS sayacı) + dünyalar ekranında OYNA.
+- [x] Modele otomatik oturan prosedürel rig + CPU skinning (kollar düzeltildi), kamera/sis/FPS düzeltmeleri.
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 
@@ -189,3 +191,12 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 
 Oyun iskeleti: `AnomalyEngine/bootstrap.py` penceresini gerçek motor döngüsüne çevir,
 GameCore'a araç fiziği ve sonsuz dünya modüllerini ayrı sınıflar olarak ekle.
+
+## Guncel rig (prosedurel) - onemli
+
+- Character artik modelin kendi animasyonlarini kullanmaz; AnomalyEngine/rig.py icindeki ProceduralRigModel model bbox'indan omuz/kalca pivotlarini otomatik cikarir, vertex'leri agirliklandirip CPU skinning yapar (numpy).
+- Kollar T-pose'dan gercek omuz hizasindan asagi indirilir; yurume/kosma salinimi, ziplama ve ragdoll prosedureldir.
+- Test sahnesi: fare yatayi dogru yone doner, FPS goz yuksekligi 1.62, sis koyu (zemin parlakligi giderildi).
+- Kural istisnasi: AnomalyEngine motor katmani (wrappers/, rig.py, effects/) raylib cagirabilir; GameCore cagiramaz.
+- Gereksinim: numpy (requirements.txt).
+

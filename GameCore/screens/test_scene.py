@@ -37,6 +37,7 @@ class TestScene:
     def load(self) -> None:
         self._surface = SurfaceShader()
         self._surface.load()
+        self._surface.set_fog((0.05, 0.055, 0.065), 0.0007)
         factory = PrimitiveFactory(self._surface)
         self._ground_material = Material(
             base_color=(26, 28, 34, 255), metallic=0.0, roughness=0.9
@@ -87,7 +88,7 @@ class TestScene:
         if self._mouse_skip > 0:
             self._mouse_skip -= 1
         else:
-            self._yaw = (self._yaw - delta_x * 0.12) % 360.0
+            self._yaw = (self._yaw + delta_x * 0.12) % 360.0
             self._pitch = max(-60.0, min(60.0, self._pitch - delta_y * 0.12))
 
         axis_x, axis_z = Input.movement_axis()
@@ -156,17 +157,18 @@ class TestScene:
         dir_z = -math.cos(yaw_rad) * math.cos(pitch_rad)
 
         if self._mode == _FPS:
-            eye = (px, py + 1.55, pz)
+            eye = (px, py + 1.62, pz)
             target = (eye[0] + dir_x * 10.0, eye[1] + dir_y * 10.0, eye[2] + dir_z * 10.0)
             self._camera.move_to(eye, target)
         else:
-            target = (px, py + 1.35, pz)
-            distance = 4.0
+            target = (px, py + 1.2, pz)
+            distance = 4.2
             position = (
                 target[0] - dir_x * distance,
-                target[1] - dir_y * distance + 0.4,
+                target[1] - dir_y * distance + 0.35,
                 target[2] - dir_z * distance,
             )
             self._camera.move_to(position, target)
+
 
 

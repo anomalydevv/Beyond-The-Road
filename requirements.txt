@@ -1,3 +1,4 @@
 raylib>=5.0
 opencv-python>=4.8
+numpy>=1.24
 

@@ -20,7 +20,7 @@ class Shape:
     def draw(
         self,
         position: Sequence[float],
-        scale: float = 1.0,
+        scale=1.0,
         camera=None,
         axis: Optional[Sequence[float]] = None,
         angle: float = 0.0,
@@ -31,17 +31,24 @@ class Shape:
             self.surface.update(camera)
         self.surface.update_material(self.material)
         origin = rl.Vector3(float(position[0]), float(position[1]), float(position[2]))
-        if axis is not None:
+        if isinstance(scale, (int, float)):
+            scale_vec = (float(scale), float(scale), float(scale))
+            uniform = True
+        else:
+            scale_vec = (float(scale[0]), float(scale[1]), float(scale[2]))
+            uniform = False
+        if axis is None and uniform:
+            rl.draw_model(self.model, origin, scale_vec[0], rl.WHITE)
+        else:
+            axis_vec = axis if axis is not None else (0.0, 1.0, 0.0)
             rl.draw_model_ex(
                 self.model,
                 origin,
-                rl.Vector3(float(axis[0]), float(axis[1]), float(axis[2])),
+                rl.Vector3(float(axis_vec[0]), float(axis_vec[1]), float(axis_vec[2])),
                 float(angle),
-                rl.Vector3(float(scale), float(scale), float(scale)),
+                rl.Vector3(*scale_vec),
                 rl.WHITE,
             )
-        else:
-            rl.draw_model(self.model, origin, float(scale), rl.WHITE)
 
     def unload(self) -> None:
         _LOG.info("Shape.unload")
@@ -64,6 +71,19 @@ class PrimitiveFactory:
         rl = require()
         _LOG.debug("PrimitiveFactory.sphere(radius=%s, rings=%s, slices=%s)", radius, rings, slices)
         mesh = rl.gen_mesh_sphere(float(radius), int(rings), int(slices))
+        return self._build(mesh, material or self._default_material(color))
+
+    def cylinder(
+        self,
+        radius: float,
+        height: float,
+        material: Any = None,
+        color: Sequence[int] = (150, 150, 150, 255),
+        slices: int = 24,
+    ) -> Shape:
+        rl = require()
+        _LOG.debug("PrimitiveFactory.cylinder(%s, %s)", radius, height)
+        mesh = rl.gen_mesh_cylinder(float(radius), float(height), int(slices))
         return self._build(mesh, material or self._default_material(color))
 
     def block(
@@ -91,3 +111,4 @@ class PrimitiveFactory:
         from ..materials import Material
 
         return Material(base_color=color)
+
