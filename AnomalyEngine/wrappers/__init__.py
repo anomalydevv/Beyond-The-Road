@@ -1,10 +1,12 @@
 """raylib/pyray sarmalayıcıları (her metot LogManager'a bilgi verir)."""
 
 from .drawing import Drawing
+from .font import Font
 from .input import Input
 from .meshes import PrimitiveFactory, Shape
 from .model import ModelInstance, ModelLoader
 from .raycast import Raycaster, RayHit
+from .render_texture import RenderTexture
 from .shader import Shader
 from .video import VideoPlayer
 from .window import Window
@@ -21,4 +23,6 @@ __all__ = [
     "ModelLoader",
     "ModelInstance",
     "VideoPlayer",
+    "Font",
+    "RenderTexture",
 ]

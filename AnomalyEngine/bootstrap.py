@@ -42,18 +42,13 @@ def run() -> int:
         return 1
 
     window.set_target_fps(60)
-    from GameCore.menu import MainMenu, MenuAction
+    from GameCore.menu import MainMenu
 
-    menu = MainMenu(_ROOT, settings.video_background)
+    menu = MainMenu(_ROOT, settings.video_background, settings)
     try:
         menu.load()
-        while window.is_open():
+        while window.is_open() and not menu.should_quit():
             menu.update()
-            action = menu.poll_action()
-            if action is MenuAction.QUIT:
-                break
-            if action is MenuAction.START:
-                log.info("menu: basla secildi (oyun henuz yok)")
             Drawing.begin()
             menu.draw()
             Drawing.end()

@@ -33,3 +33,7 @@ class Input:
     def mouse_button_down(button: int) -> bool:
         _LOG.debug("Input.mouse_button_down(%s)", button)
         return bool(require().is_mouse_button_down(int(button)))
+
+    @staticmethod
+    def char_pressed() -> int:
+        return int(require().get_char_pressed())

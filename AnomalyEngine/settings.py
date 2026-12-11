@@ -32,6 +32,20 @@ class Settings:
             video_background=bool(data.get("video_background", True)),
         )
 
+    def save(self, root: Path) -> None:
+        path = Path(root) / "settings.json"
+        payload = {
+            "auto_update": bool(self.auto_update),
+            "window_width": int(self.window_width),
+            "window_height": int(self.window_height),
+            "fullscreen": bool(self.fullscreen),
+            "video_background": bool(self.video_background),
+        }
+        try:
+            path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            pass
+
     @staticmethod
     def _positive_int(value, fallback: int) -> int:
         try:

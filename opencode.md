@@ -87,16 +87,31 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 
 - `settings.json` → `auto_update: false` iken GitHub güncellemesi **çalışmaz** (varsayılan false).
   Diğer alanlar: `window_width`, `window_height`, `fullscreen`, `video_background`.
-- `AnomalyEngine/settings.py` — `Settings.load(root)`.
-- `GameCore/menu.py` — `MainMenu`: video arka plan (cover), sol üstte BTR logosu, sol tarafta
-  eğik (parallelogram) `BASLA`/`CIKIS` butonları (hover'da turuncu vurgu + ok kayması),
-  sol altta "Made in iskender (AnomalyDev)". `BASLA` şimdilik log + "gelistirme" yazısı; `CIKIS`/ESC çıkar.
-- `AnomalyEngine/wrappers/video.py` — `VideoPlayer`: OpenCV ile MP4 çözer, RGBA'yı raylib
-  dokusuna yazar; `update`, `draw_cover`, `unload`. cv2 yoksa menü video olmadan çalışır.
-- `AnomalyEngine/wrappers/input.py` → `mouse_button_pressed`, `mouse_button_down` eklendi.
-- Varlıklar: `assets/BTR.png` (logo, taşındı), `assets/menu_bg.mp4` (Pexels ücretsiz stok video,
-  1280x720'ye sıkıştırıldı; kaynak: pexels.com video 25338273).
-- Gereksinim: `opencv-python` (requirements.txt).
+- `AnomalyEngine/settings.py` — `Settings.load(root)` / `Settings.save(root)`.
+- `GameCore/menu.py` — `MainMenu`: ekran denetleyicisi (main / settings / worlds / together),
+  video arka plan, yüksek çözünürlüklü font, karakter ön izlemesi, geçiş animasyonu.
+- Ana menü butonları: **TEK OYNA, BIRLIKTE OYNA, AYARLAR, CIKIS**. Sol alta "Made in iskender (AnomalyDev)".
+- Ayarlar: solda kategori, sağda seçenek. Şu an yalnızca **GUNCELLEME** kategorisi var;
+  **otomatik güncelleme** toggle'ı `settings.json`'a yazar. (Video kapatma seçeneği kaldırıldı.)
+- Dünyalar: `GameCore/world_store.py` ile `saves/*.btrw` **binary** kayıt (magic+version+seed+zaman+isim).
+  `GameCore/screens/worlds_screen.py`: dünya listesi + isim girişi + OLUSTUR.
+- Oluştur akışı: `GameCore/screens/transition.py` → dönen tekerlek, buton tam ekrana büyür,
+  dönen alev ışınları, siyah "YUKLENIYOR" ekranı.
+- `AnomalyEngine/wrappers/video.py` — `VideoPlayer`: OpenCV ile MP4 çözer, RGBA'yı raylib dokusuna yazar.
+
+## Font ve karakter ön izlemesi
+
+- Font: **Chakra Petch SemiBold** (`assets/fonts/ChakraPetch-SemiBold.ttf`, SIL OFL).
+  `AnomalyEngine/wrappers/font.py` 64px tabanla yükler + bilinear filtre → küçük yazılar da net.
+  Tüm UI metni `GameCore/ui.text/measure` üzerinden çizilir.
+- Karakter: **prosedürel** üretim (Blender gerektirmez) — `tools/build_character.py` analitik normalli
+  elipsoid/kapsül/torus'lardan pürüzsüz, blok olmayan stilize "yol gezgini" üretir →
+  `assets/models/character.obj` (~5k vertex).
+- AI model araştırmasından uygulanan ilkeler: prompt/ tasarım sırası **subject + material + style +
+  teknik kısıt**, "stylized / game-ready / smooth silhouette / neutral pose", düşük poligon + temiz silüet.
+- Ön izleme: `GameCore/character_preview.py` + `AnomalyEngine/wrappers/render_texture.py` —
+  ana menüde sağ tarafta, kendi render texture'ında dönen karakter + yumuşak gölge.
+- Yeni raylib aracı: `RenderTexture` sarmalayıcısı (off-screen 3D).
 
 ## Dosya haritası
 
@@ -122,6 +137,10 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] Materyal sistemi (metal/rough + normal map) ve `ModelLoader` (OBJ/glTF/GLB, Blender dostu).
 - [x] `settings.json` (auto_update=false), auto-update kapatma, debug küp kaldırıldı.
 - [x] Ana menü: video arka plan + BTR logosu + sade BASLA/CIKIS; video sarmalayıcısı.
+- [x] 4 butonlu menü, ayarlar (kategoriler; sadece Güncelleme toggle), dünyalar + binary kayıt,
+      oluşturma geçişi (tekerlek/alev/siyah loading).
+- [x] Yüksek çözünürlüklü Chakra Petch fontu; tüm metinler font üzerinden.
+- [x] Prosedürel stilize karakter OBJ + ana menüde render texture ön izlemesi.
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 
