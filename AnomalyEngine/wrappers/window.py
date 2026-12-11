@@ -19,6 +19,7 @@ class Window:
     def open(self) -> None:
         rl = require()
         _LOG.info("Window.open %dx%d %r", self.width, self.height, self.title)
+        rl.set_trace_log_level(rl.LOG_WARNING)
         rl.init_window(self.width, self.height, self.title)
         self._opened = True
 

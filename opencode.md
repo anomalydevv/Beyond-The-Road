@@ -29,9 +29,13 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - `AnomalyEngine/logging_manager.py` — `LogManager` (tek sorumluluk): oturum açılış/kapanışını
   sessizce `logs/<YYYY-MM-DD>.log` dosyasına yazar. Varsayılan seviye INFO; tam çağrı izi için
   `BTR_LOG_LEVEL=DEBUG`.
-- `AnomalyEngine/wrappers/` — pyray sarmalayıcıları: `Window`, `Drawing`, `Input`. Her metot
+- `AnomalyEngine/wrappers/` — pyray sarmalayıcıları: `Window`, `Drawing`, `Input`, `Shader`. Her metot
   `LogManager`'a bilgi verir (açılış/kapanış INFO, çağrılar DEBUG). `_raylib.py` import
   gürültüsünü bastırır ve eksik raylib için anlamlı hata verir.
+- `AnomalyEngine/shaders/beam.vs|fs` + `AnomalyEngine/effects/beam.py` — ışın/lazer shader'ı:
+  `BeamShader.load()`, `draw(origin, target, width, glow, color, intensity, time)` (additive blend,
+  ekran-uzayı ışın). Uniform'lar: `u_resolution`, `u_origin`, `u_target`, `u_width`, `u_glow`,
+  `u_time`, `u_intensity`, `u_color`.
 - `bootstrap.py` artık doğrudan pyray yerine sarmalayıcıları kullanır.
 - `main.py` oturumu `session_start`/`session_end` ile sarar; kritik hata loglanır.
 
@@ -50,6 +54,7 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] Scaffold: config, update paketi, main, bootstrap, GameCore, requirements, .gitignore.
 - [x] `run.bat` (otomatik Python algılama + kütüphane kurulumu).
 - [x] LogManager + raylib sarmalayıcıları (`Window`, `Drawing`, `Input`), günlük oturum aç/kapa.
+- [x] `Shader` sarmalayıcısı + ışın/lazer efekti (`effects/beam.py`, `shaders/beam.*`).
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 
