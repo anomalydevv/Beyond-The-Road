@@ -38,7 +38,7 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] Mimari + güncelleme planı (onaylandı).
 - [x] Scaffold: config, update paketi, main, bootstrap, GameCore, requirements, .gitignore.
 - [x] `run.bat` (otomatik Python algılama + kütüphane kurulumu).
-- [ ] `git init` + remote + ilk commit + push (kullanıcı auth'u gerekli).
+- [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 
 ## Notlar
