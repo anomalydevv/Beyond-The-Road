@@ -6,6 +6,7 @@ from .meshes import PrimitiveFactory, Shape
 from .model import ModelInstance, ModelLoader
 from .raycast import Raycaster, RayHit
 from .shader import Shader
+from .video import VideoPlayer
 from .window import Window
 
 __all__ = [
@@ -19,4 +20,5 @@ __all__ = [
     "Shape",
     "ModelLoader",
     "ModelInstance",
+    "VideoPlayer",
 ]

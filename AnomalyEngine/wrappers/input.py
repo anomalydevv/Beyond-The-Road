@@ -23,3 +23,13 @@ class Input:
     def mouse_position():
         _LOG.debug("Input.mouse_position")
         return require().get_mouse_position()
+
+    @staticmethod
+    def mouse_button_pressed(button: int) -> bool:
+        _LOG.debug("Input.mouse_button_pressed(%s)", button)
+        return bool(require().is_mouse_button_pressed(int(button)))
+
+    @staticmethod
+    def mouse_button_down(button: int) -> bool:
+        _LOG.debug("Input.mouse_button_down(%s)", button)
+        return bool(require().is_mouse_button_down(int(button)))

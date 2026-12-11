@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
 from AnomalyEngine import __version__  # noqa: E402
 from AnomalyEngine.config import UpdateConfig  # noqa: E402
 from AnomalyEngine.logging_manager import LogManager  # noqa: E402
+from AnomalyEngine.settings import Settings  # noqa: E402
 from AnomalyEngine.update.github_client import GitHubClient  # noqa: E402
 from AnomalyEngine.update.installer import PackageInstaller  # noqa: E402
 from AnomalyEngine.update.models import UpdateStatus  # noqa: E402
@@ -47,8 +48,16 @@ def main(argv) -> int:
 
     exit_code = 1
     try:
+        settings = Settings.load(ROOT)
         selftest = "--selftest" in argv
-        skip_update = selftest or "--skip-update" in argv or "--no-update" in argv
+        skip_update = (
+            selftest
+            or not settings.auto_update
+            or "--skip-update" in argv
+            or "--no-update" in argv
+        )
+        if not settings.auto_update and not selftest:
+            log.info("auto_update kapali (settings.json); guncelleme atlandi")
         restart = False
         if not skip_update:
             try:

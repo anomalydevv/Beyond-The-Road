@@ -76,6 +76,27 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - `PrimitiveFactory.sphere/block` artık `material=` alır (yoksa `color`'dan `Material` üretir).
 - Metal görünüm ucuz sahte çevre yansımasıyla desteklenir (pahalı IBL/SSR yok).
 
+## Oyun dünyası mimarisi (planlanan, henüz kodlanmadı)
+
+- Dünya **server** tarafında çalışacak; Minecraft benzeri **server/client** modeli.
+- Yönetici izni gerektirmeyecek: kullanıcı seviyesinde yerel süreç + loopback/TCP.
+- Dünya kayıtları **binary** olacak (`saves/` altında, JSON değil). Versiyonlu chunk/başlık yazımı.
+- Şu an sadece ana menü var; oyun döngüsü/mekanik henüz yok.
+
+## Ana menü + ayarlar
+
+- `settings.json` → `auto_update: false` iken GitHub güncellemesi **çalışmaz** (varsayılan false).
+  Diğer alanlar: `window_width`, `window_height`, `fullscreen`, `video_background`.
+- `AnomalyEngine/settings.py` — `Settings.load(root)`.
+- `GameCore/menu.py` — `MainMenu`: video arka plan (cover), BTR logosu, sade `BASLA`/`CIKIS`.
+  `BASLA` şimdilik sadece log + "oyun gelistirme asamasinda" yazısı; `CIKIS`/ESC çıkar.
+- `AnomalyEngine/wrappers/video.py` — `VideoPlayer`: OpenCV ile MP4 çözer, RGBA'yı raylib
+  dokusuna yazar; `update`, `draw_cover`, `unload`. cv2 yoksa menü video olmadan çalışır.
+- `AnomalyEngine/wrappers/input.py` → `mouse_button_pressed`, `mouse_button_down` eklendi.
+- Varlıklar: `assets/BTR.png` (logo, taşındı), `assets/menu_bg.mp4` (Pexels ücretsiz stok video,
+  1280x720'ye sıkıştırıldı; kaynak: pexels.com video 25338273).
+- Gereksinim: `opencv-python` (requirements.txt).
+
 ## Dosya haritası
 
 - `main.py` — launcher: update → bootstrap (oyun).
@@ -98,6 +119,8 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] `--selftest` (gizli pencere) ve `run.bat --selftest` ile uçtan uca doğrulama.
 - [x] Ana pencere: yazılar kaldırıldı, yüzey shader'lı dönen küp (`bootstrap.run`).
 - [x] Materyal sistemi (metal/rough + normal map) ve `ModelLoader` (OBJ/glTF/GLB, Blender dostu).
+- [x] `settings.json` (auto_update=false), auto-update kapatma, debug küp kaldırıldı.
+- [x] Ana menü: video arka plan + BTR logosu + sade BASLA/CIKIS; video sarmalayıcısı.
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 

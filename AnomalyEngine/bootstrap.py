@@ -8,8 +8,11 @@ from pathlib import Path
 from .effects.surface import SurfaceShader
 from .logging_manager import LogManager
 from .materials import Material
+from .settings import Settings
 from .wrappers import Drawing, ModelLoader, PrimitiveFactory, Window
 from .wrappers._raylib import require
+
+_ROOT = Path(__file__).resolve().parents[1]
 
 _PROBE_OBJ = """o probe
 v -0.5 -0.5 0.5
@@ -25,7 +28,12 @@ f 1//1 3//1 4//1
 def run() -> int:
     log = LogManager.get()
     rl = require()
-    window = Window(960, 540, "Beyond The Road")
+    settings = Settings.load(_ROOT)
+
+    if settings.fullscreen:
+        rl.set_config_flags(rl.FLAG_FULLSCREEN_MODE)
+
+    window = Window(settings.window_width, settings.window_height, "Beyond The Road")
     try:
         window.open()
     except RuntimeError as exc:
@@ -34,35 +42,23 @@ def run() -> int:
         return 1
 
     window.set_target_fps(60)
-    surface = SurfaceShader()
-    material = Material(base_color=(150, 165, 185, 255), metallic=0.85, roughness=0.25)
-    shapes = []
-    try:
-        surface.load()
-        factory = PrimitiveFactory(surface)
-        cube = factory.block(1.4, 1.4, 1.4, material=material)
-        shapes.append(cube)
+    from GameCore.menu import MainMenu, MenuAction
 
-        camera = rl.Camera3D(
-            rl.Vector3(3.2, 2.6, 3.6),
-            rl.Vector3(0.0, 0.0, 0.0),
-            rl.Vector3(0.0, 1.0, 0.0),
-            55.0,
-            rl.CAMERA_PERSPECTIVE,
-        )
+    menu = MainMenu(_ROOT, settings.video_background)
+    try:
+        menu.load()
         while window.is_open():
-            angle = rl.get_time() * 45.0
+            menu.update()
+            action = menu.poll_action()
+            if action is MenuAction.QUIT:
+                break
+            if action is MenuAction.START:
+                log.info("menu: basla secildi (oyun henuz yok)")
             Drawing.begin()
-            Drawing.clear(24, 26, 32)
-            rl.begin_mode_3d(camera)
-            cube.draw((0.0, 0.0, 0.0), 1.0, camera, axis=(0.0, 1.0, 0.0), angle=angle)
-            rl.end_mode_3d()
+            menu.draw()
             Drawing.end()
     finally:
-        for shape in shapes:
-            shape.unload()
-        material.unload()
-        surface.unload()
+        menu.unload()
         window.close()
     return 0
 
