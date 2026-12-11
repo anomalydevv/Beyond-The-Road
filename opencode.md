@@ -104,13 +104,12 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - Font: **Chakra Petch SemiBold** (`assets/fonts/ChakraPetch-SemiBold.ttf`, SIL OFL).
   `AnomalyEngine/wrappers/font.py` 64px tabanla yükler + bilinear filtre → küçük yazılar da net.
   Tüm UI metni `GameCore/ui.text/measure` üzerinden çizilir.
-- Karakter: **prosedürel** üretim (Blender gerektirmez) — `tools/build_character.py` analitik normalli
-  elipsoid/kapsül/torus'lardan pürüzsüz, blok olmayan stilize "yol gezgini" üretir →
-  `assets/models/character.obj` (~5k vertex).
-- AI model araştırmasından uygulanan ilkeler: prompt/ tasarım sırası **subject + material + style +
-  teknik kısıt**, "stylized / game-ready / smooth silhouette / neutral pose", düşük poligon + temiz silüet.
+- Karakter: **Quaternius CC0** "posed" karakter (`assets/models/character.glb`, 72KB, düşük poligon,
+  sade stilize insan; lisans `assets/models/LICENSE_Quaternius.txt`). CC0 → atıf gerekmez,
+  yine de "Background characters by Quaternius" kredisi verilebilir.
 - Ön izleme: `GameCore/character_preview.py` + `AnomalyEngine/wrappers/render_texture.py` —
-  ana menüde sağ tarafta, kendi render texture'ında dönen karakter + yumuşak gölge.
+  ana menüde sağ tarafta, kendi render texture'ında dönen karakter + yumuşak gölge; model
+  bounding-box'ına göre 1.7m'ye ölçeklenir, materyal renkleri korunur (`Material(base_color=None)`).
 - Yeni raylib aracı: `RenderTexture` sarmalayıcısı (off-screen 3D).
 
 ## Dosya haritası
@@ -140,7 +139,7 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] 4 butonlu menü, ayarlar (kategoriler; sadece Güncelleme toggle), dünyalar + binary kayıt,
       oluşturma geçişi (tekerlek/alev/siyah loading).
 - [x] Yüksek çözünürlüklü Chakra Petch fontu; tüm metinler font üzerinden.
-- [x] Prosedürel stilize karakter OBJ + ana menüde render texture ön izlemesi.
+- [x] Quaternius CC0 karakter (GLB) + ana menüde render texture ön izlemesi; prosedürel model kaldırıldı.
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 

@@ -1,4 +1,4 @@
-"""Unity benzeri yüzey materyali: base color + metallic + roughness + normal map."""
+﻿"""Unity benzeri yÃ¼zey materyali: base color + metallic + roughness + normal map."""
 
 from __future__ import annotations
 
@@ -16,14 +16,14 @@ Color = Tuple[int, int, int, int]
 class Material:
     def __init__(
         self,
-        base_color: Sequence[int] = (255, 255, 255, 255),
+        base_color: Optional[Sequence[int]] = (255, 255, 255, 255),
         metallic: float = 0.0,
         roughness: float = 0.5,
         normal_strength: float = 1.0,
         albedo_path: Optional[str] = None,
         normal_path: Optional[str] = None,
     ) -> None:
-        self.base_color: Color = self._normalize(base_color)
+        self.base_color: Optional[Color] = self._normalize(base_color) if base_color is not None else None
         self.metallic = float(metallic)
         self.roughness = float(roughness)
         self.normal_strength = float(normal_strength)
@@ -54,7 +54,8 @@ class Material:
         self.load()
         rl = require()
         albedo_map = ray_material.maps[rl.MATERIAL_MAP_ALBEDO]
-        albedo_map.color = rl.Color(*self.base_color)
+        if self.base_color is not None:
+            albedo_map.color = rl.Color(*self.base_color)
         if self._albedo is not None:
             albedo_map.texture = self._albedo
         if self._normal is not None:
@@ -83,3 +84,4 @@ class Material:
         if len(values) == 3:
             values.append(255)
         return (int(values[0]), int(values[1]), int(values[2]), int(values[3]))
+
