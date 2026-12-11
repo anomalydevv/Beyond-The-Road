@@ -29,7 +29,7 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - `AnomalyEngine/logging_manager.py` — `LogManager` (tek sorumluluk): oturum açılış/kapanışını
   sessizce `logs/<YYYY-MM-DD>.log` dosyasına yazar. Varsayılan seviye INFO; tam çağrı izi için
   `BTR_LOG_LEVEL=DEBUG`.
-- `AnomalyEngine/wrappers/` — pyray sarmalayıcıları: `Window`, `Drawing`, `Input`, `Shader`. Her metot
+- `AnomalyEngine/wrappers/` — pyray sarmalayıcıları: `Window`, `Drawing`, `Input`, `Shader`, `Raycaster`. Her metot
   `LogManager`'a bilgi verir (açılış/kapanış INFO, çağrılar DEBUG). `_raylib.py` import
   gürültüsünü bastırır ve eksik raylib için anlamlı hata verir.
 - `AnomalyEngine/shaders/beam.vs|fs` + `AnomalyEngine/effects/beam.py` — ışın/lazer shader'ı:
@@ -55,6 +55,8 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] `run.bat` (otomatik Python algılama + kütüphane kurulumu).
 - [x] LogManager + raylib sarmalayıcıları (`Window`, `Drawing`, `Input`), günlük oturum aç/kapa.
 - [x] `Shader` sarmalayıcısı + ışın/lazer efekti (`effects/beam.py`, `shaders/beam.*`).
+- [x] `Raycaster` sarmalayıcısı (`wrappers/raycast.py`): gerçek 3D raycast (küre/kutu/üçgen/mesh),
+      ekrandan ışın + en yakın isabet (`RayHit`).
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 
