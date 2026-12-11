@@ -7,6 +7,7 @@ from typing import Sequence
 
 from ..logging_manager import LogManager
 from ..wrappers import Shader
+from ..wrappers._raylib import require
 
 _LOG = LogManager.get()
 _SHADER_DIR = Path(__file__).resolve().parents[1] / "shaders"
@@ -28,14 +29,28 @@ class SurfaceShader:
 
     def load(self) -> None:
         self._shader.load()
+        rl = require()
+        raw = self._shader.raw
+        raw.locs[rl.SHADER_LOC_MAP_NORMAL] = rl.get_shader_location(raw, "texture1")
         self._loaded = True
         _LOG.info("SurfaceShader yuklendi")
 
-    def apply_to(self, model) -> None:
+    def apply_material_to(self, model, material) -> None:
         self._require_loaded()
-        _LOG.debug("SurfaceShader.apply_to (materialCount=%s)", model.materialCount)
+        _LOG.debug("SurfaceShader.apply_material_to (materialCount=%s)", model.materialCount)
         for index in range(model.materialCount):
-            model.materials[index].shader = self._shader.raw
+            ray_material = model.materials[index]
+            ray_material.shader = self._shader.raw
+            material.bind_to(ray_material)
+
+    def apply_to(self, model) -> None:
+        from ..materials import Material
+
+        self.apply_material_to(model, Material())
+
+    def update_material(self, material) -> None:
+        self._require_loaded()
+        material.apply_uniforms(self._shader)
 
     def update(self, camera) -> None:
         self._require_loaded()

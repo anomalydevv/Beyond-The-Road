@@ -44,7 +44,7 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 ## Sarmalanacaklar (henüz sarmansız) — KURAL: yeni raylib API'si kullanmadan önce sarmalayıcı ekle
 
 - `Camera3D` + `begin_mode_3d/end_mode_3d` (şu an `bootstrap.selftest` ham pyray kullanıyor).
-- `Model` / `Material` / `Texture` sarmalayıcıları (mesh üretici Model'i içeride kuruyor).
+- `Texture` / `RenderTexture` tam sarmalayıcısı (materyal yükleme şimdilik `load_texture` kullanıyor).
 - Ses: `init_audio_device`, `Sound`, `Music`.
 - 2D/3D şekiller, image/texture, `RenderTexture`.
 - Zamanlama/animasyon: `get_frame_time`, `get_fps`.
@@ -61,6 +61,20 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
   modeli kurar, yüzey shader'ını **otomatik** uygular; `Shape.draw(position, scale, camera)`.
 - `main.py --selftest` (veya `run.bat --selftest`): gizli pencerede shader + küre + blok doğrular,
   etkileşimsiz çıkar. Güncellemeyi atlar.
+
+## Materyal + model yükleme (Blender)
+
+- `AnomalyEngine/materials/material.py` — `Material(base_color, metallic, roughness, normal_strength,
+  albedo_path, normal_path)`. Unity benzeri metal/rough + normal map. `load`, `bind_to`, `apply_uniforms`, `unload`.
+- `SurfaceShader.apply_material_to(model, material)` + her çizimde `update_material(material)`.
+- `AnomalyEngine/wrappers/model.py` — `ModelLoader(surface).load(path, material=None)` →
+  `ModelInstance.draw(position, scale, camera, axis, angle)` / `unload()`. Desteklenen: `.obj`,
+  `.gltf`, `.glb`, `.iqm`, `.m3d`, `.vox`.
+- **FBX:** raylib FBX yüklemez. Blender'dan `File > Export > glTF 2.0 (.glb)` veya `Wavefront (.obj)`
+  seç; yükleyici bunları doğrudan kullanır. (`.fbx` verilirse açıklayıcı hata fırlatılır.)
+- Normal map, vertex tangent gerektirmez: shader'da türev tabanlı TBN (`dFdx/dFdy`) kullanılır.
+- `PrimitiveFactory.sphere/block` artık `material=` alır (yoksa `color`'dan `Material` üretir).
+- Metal görünüm ucuz sahte çevre yansımasıyla desteklenir (pahalı IBL/SSR yok).
 
 ## Dosya haritası
 
@@ -83,6 +97,7 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] Ucuz gerçekçi yüzey shader'ı + `PrimitiveFactory` (küre/blok, shader otomatik).
 - [x] `--selftest` (gizli pencere) ve `run.bat --selftest` ile uçtan uca doğrulama.
 - [x] Ana pencere: yazılar kaldırıldı, yüzey shader'lı dönen küp (`bootstrap.run`).
+- [x] Materyal sistemi (metal/rough + normal map) ve `ModelLoader` (OBJ/glTF/GLB, Blender dostu).
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 

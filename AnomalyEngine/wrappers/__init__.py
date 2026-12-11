@@ -3,6 +3,7 @@
 from .drawing import Drawing
 from .input import Input
 from .meshes import PrimitiveFactory, Shape
+from .model import ModelInstance, ModelLoader
 from .raycast import Raycaster, RayHit
 from .shader import Shader
 from .window import Window
@@ -16,4 +17,6 @@ __all__ = [
     "RayHit",
     "PrimitiveFactory",
     "Shape",
+    "ModelLoader",
+    "ModelInstance",
 ]
