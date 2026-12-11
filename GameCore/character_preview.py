@@ -1,4 +1,4 @@
-"""Ana menü karakter ön izlemesi: off-screen 3D, dönen model + yumuşak gölge."""
+"""Ana menü karakter ön izlemesi: rig animasyonlu model, off-screen 3D."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 from AnomalyEngine.effects.surface import SurfaceShader
 from AnomalyEngine.logging_manager import LogManager
 from AnomalyEngine.materials import Material
-from AnomalyEngine.wrappers import ModelLoader, RenderTexture
+from AnomalyEngine.wrappers import AnimatedModel, RenderTexture
 from AnomalyEngine.wrappers._raylib import require
 
 _LOG = LogManager.get()
@@ -21,6 +21,9 @@ class CharacterPreview:
         self._model = None
         self._target = None
         self._camera = None
+        self._scale = 1.0
+        self._offset_y = 0.0
+        self._last_time = 0.0
 
     def load(self) -> bool:
         path = self._root / "assets" / "models" / "character.glb"
@@ -32,20 +35,27 @@ class CharacterPreview:
         self._surface = SurfaceShader()
         self._surface.load()
         self._material = Material(base_color=None, metallic=0.0, roughness=0.65)
-        self._model = ModelLoader(self._surface).load(str(path), material=self._material)
-        bounds = rl.get_model_bounding_box(self._model.model)
-        height = max(0.001, float(bounds.max.y - bounds.min.y))
+        self._model = AnimatedModel(str(path), self._surface, self._material)
+        self._model.load()
+        if not self._model.play("Idle", loop=True):
+            names = self._model.animation_names
+            if names:
+                self._model.play(names[0], loop=True)
+
+        height = max(0.001, self._model.max_y - self._model.min_y)
         self._scale = 1.7 / height
-        self._offset_y = -float(bounds.min.y) * self._scale
+        self._offset_y = -self._model.min_y * self._scale
+
         self._target = RenderTexture(480, 640)
         self._target.load()
         self._camera = rl.Camera3D(
-            rl.Vector3(0.0, 1.05, 3.15),
-            rl.Vector3(0.0, 0.9, 0.0),
+            rl.Vector3(0.0, 1.15, 3.0),
+            rl.Vector3(0.0, 0.95, 0.0),
             rl.Vector3(0.0, 1.0, 0.0),
-            38.0,
+            40.0,
             rl.CAMERA_PERSPECTIVE,
         )
+        self._last_time = rl.get_time()
         _LOG.info("CharacterPreview yuklendi")
         return True
 
@@ -68,6 +78,10 @@ class CharacterPreview:
             return
         rl = require()
 
+        dt = max(0.0, min(0.1, rl.get_time() - self._last_time))
+        self._last_time = rl.get_time()
+        self._model.update(dt)
+
         self._target.begin()
         rl.clear_background(rl.Color(0, 0, 0, 0))
         rl.begin_mode_3d(self._camera)
@@ -76,7 +90,7 @@ class CharacterPreview:
             self._scale,
             self._camera,
             axis=(0.0, 1.0, 0.0),
-            angle=20.0 + time * 26.0,
+            angle=8.0 + time * 14.0,
         )
         rl.end_mode_3d()
         self._target.end()

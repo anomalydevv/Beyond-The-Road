@@ -1,4 +1,4 @@
-"""Ana menü denetleyicisi: ekranlar, video arka plan ve geçiş animasyonu."""
+﻿"""Ana menÃ¼ denetleyicisi: ekranlar, video arka plan ve geÃ§iÅŸ animasyonu."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from AnomalyEngine.wrappers._raylib import require
 
 from GameCore import ui
 from GameCore.character_preview import CharacterPreview
+from GameCore.screens.lab_screen import LabScreen
 from GameCore.screens.main_screen import MainScreen
 from GameCore.screens.settings_screen import SettingsScreen
 from GameCore.screens.together_screen import TogetherScreen
@@ -31,12 +32,14 @@ class MainMenu:
         self._preview: Optional[CharacterPreview] = None
         self._quit = False
         self._transition: Optional[LoadingTransition] = None
+        self._pending_world = ""
 
         self._screens = {
             "main": MainScreen(self._root),
             "settings": SettingsScreen(self._root, self._settings),
             "worlds": WorldsScreen(self._root),
             "together": TogetherScreen(),
+            "lab": LabScreen(self._root),
         }
         self._current_key = "main"
         self._current = self._screens["main"]
@@ -99,7 +102,8 @@ class MainMenu:
             self._transition.update()
             if self._transition.done:
                 self._transition = None
-                self._go("worlds")
+                self._screens["lab"].set_world(self._pending_world)
+                self._go("lab")
             return
 
         self._current.update()
@@ -145,6 +149,7 @@ class MainMenu:
         worlds = self._screens["worlds"]
         if not worlds.create_world(name):
             return
+        self._pending_world = name
         rect = worlds.create_button_rect(rl.get_screen_width(), rl.get_screen_height())
         self._transition = LoadingTransition(rect, name)
         self._transition.begin()
@@ -154,3 +159,4 @@ class MainMenu:
         self._current_key = key
         self._current = self._screens[key]
         self._current.on_enter()
+

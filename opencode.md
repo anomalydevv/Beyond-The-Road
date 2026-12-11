@@ -104,13 +104,25 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - Font: **Chakra Petch SemiBold** (`assets/fonts/ChakraPetch-SemiBold.ttf`, SIL OFL).
   `AnomalyEngine/wrappers/font.py` 64px tabanla yükler + bilinear filtre → küçük yazılar da net.
   Tüm UI metni `GameCore/ui.text/measure` üzerinden çizilir.
-- Karakter: **Quaternius CC0** "posed" karakter (`assets/models/character.glb`, 72KB, düşük poligon,
-  sade stilize insan; lisans `assets/models/LICENSE_Quaternius.txt`). CC0 → atıf gerekmez,
-  yine de "Background characters by Quaternius" kredisi verilebilir.
+- Karakter: **Quaternius CC0** animasyonlu karakter (`assets/models/character.glb`, ~1.7MB,
+  "Ultimate Animated Characters"; 17 klip). Lisans `assets/models/LICENSE_Quaternius.txt`.
 - Ön izleme: `GameCore/character_preview.py` + `AnomalyEngine/wrappers/render_texture.py` —
-  ana menüde sağ tarafta, kendi render texture'ında dönen karakter + yumuşak gölge; model
-  bounding-box'ına göre 1.7m'ye ölçeklenir, materyal renkleri korunur (`Material(base_color=None)`).
+  ana menüde sağ tarafta Idle animasyonu ile dönen karakter + yumuşak gölge.
 - Yeni raylib aracı: `RenderTexture` sarmalayıcısı (off-screen 3D).
+
+## Rig animasyon sistemi
+
+- `AnomalyEngine/wrappers/animation.py` — `AnimatedModel` + `AnimationClip`:
+  `load`, `play(name, loop, speed)`, `update(dt)`, `draw(position, scale, camera, axis, angle)`, `unload`.
+  17 klip yükler (Idle, Walk, Run, Jump, Death, Roll, ...). Kare ilerletme `update_model_animation` ile.
+  Animasyonlu mesh boyu `mesh.animVertices` üzerinden ölçülür (raylib bind bbox'ı yanıltıcı).
+- `GameCore/character.py` — `Character` durum makinesi: IDLE / WALK / RUN / JUMP / RAGDOLL.
+  WASD yönüne döner, yerçekimi + zıplama, hıza göre Idle/Walk/Run, havada Jump.
+  `trigger_ragdoll()` → Death klibi + gövde devrilmesi (basitleştirilmiş ragdoll), `revive()`.
+- `GameCore/screens/lab_screen.py` — 3D "Test Alani": zemin + grid + takip kamerası.
+  Kontroller: **WASD** hareket, **SHIFT** koş, **SPACE** zıpla, **R** ragdoll/revive, **ESC** çıkış.
+- Akış: dünya oluştur → geçiş animasyonu → laboratuvar (dünya adıyla).
+- Ana menü ön izlemesi artık `Idle` animasyonunu oynatır.
 
 ## Dosya haritası
 
@@ -139,7 +151,8 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] 4 butonlu menü, ayarlar (kategoriler; sadece Güncelleme toggle), dünyalar + binary kayıt,
       oluşturma geçişi (tekerlek/alev/siyah loading).
 - [x] Yüksek çözünürlüklü Chakra Petch fontu; tüm metinler font üzerinden.
-- [x] Quaternius CC0 karakter (GLB) + ana menüde render texture ön izlemesi; prosedürel model kaldırıldı.
+- [x] Quaternius CC0 animasyonlu karakter (GLB) + ana menüde render texture ön izlemesi.
+- [x] Rig animasyon sistemi (AnimatedModel) + Character (walk/run/jump/ragdoll) + 3D Test Alani.
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 
