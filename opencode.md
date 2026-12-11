@@ -24,6 +24,17 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - Yedek: her güncellemede `.backup/<zaman>/`; son 2 yedek tutulur.
 - Güvenlik: sabit repo/branch, zip traversal reddi, boyut sınırı, opsiyonel `GITHUB_TOKEN`.
 
+## Günlük sistemi + raylib sarmalayıcı
+
+- `AnomalyEngine/logging_manager.py` — `LogManager` (tek sorumluluk): oturum açılış/kapanışını
+  sessizce `logs/<YYYY-MM-DD>.log` dosyasına yazar. Varsayılan seviye INFO; tam çağrı izi için
+  `BTR_LOG_LEVEL=DEBUG`.
+- `AnomalyEngine/wrappers/` — pyray sarmalayıcıları: `Window`, `Drawing`, `Input`. Her metot
+  `LogManager`'a bilgi verir (açılış/kapanış INFO, çağrılar DEBUG). `_raylib.py` import
+  gürültüsünü bastırır ve eksik raylib için anlamlı hata verir.
+- `bootstrap.py` artık doğrudan pyray yerine sarmalayıcıları kullanır.
+- `main.py` oturumu `session_start`/`session_end` ile sarar; kritik hata loglanır.
+
 ## Dosya haritası
 
 - `main.py` — launcher: update → bootstrap (oyun).
@@ -38,6 +49,7 @@ Her bilgisayarda (okul makineleri dahil) çalışacak; otomatik GitHub güncelle
 - [x] Mimari + güncelleme planı (onaylandı).
 - [x] Scaffold: config, update paketi, main, bootstrap, GameCore, requirements, .gitignore.
 - [x] `run.bat` (otomatik Python algılama + kütüphane kurulumu).
+- [x] LogManager + raylib sarmalayıcıları (`Window`, `Drawing`, `Input`), günlük oturum aç/kapa.
 - [x] `git init -b main` + remote + ilk commit `8f3e803` + push (origin/main).
 - [ ] İleride: araba fiziği (GameCore/physics), sonsuz dünya (GameCore/world), rendering.
 

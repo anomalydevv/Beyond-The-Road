@@ -21,7 +21,7 @@ if not defined PY (
 echo [bilgi] Python: %PY%
 
 rem --- Gerekli kutuphaneleri otomatik kur (raylib) ---
-%PY% -c "import raylib" >nul 2>&1
+%PY% -c "import pyray" >nul 2>&1
 if errorlevel 1 (
     echo [bilgi] raylib kuruluyor...
     %PY% -m pip install --user --disable-pip-version-check --quiet raylib
@@ -36,7 +36,7 @@ if exist "requirements.txt" (
     %PY% -m pip install --user --disable-pip-version-check --quiet -r requirements.txt >nul 2>&1
 )
 
-%PY% -c "import raylib" >nul 2>&1
+%PY% -c "import pyray" >nul 2>&1
 if errorlevel 1 (
     echo [hata] raylib kurulamadi. Elle deneyin: %PY% -m pip install --user raylib
     if "%~1"=="" pause

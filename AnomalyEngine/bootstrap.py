@@ -1,22 +1,29 @@
-"""Oyun iskeleti: pyray/raylib doğrulama penceresi (oyun mantığı içermez)."""
+"""Oyun iskeleti: raylib sarmalayıcıları ile doğrulama penceresi (oyun mantığı içermez)."""
 
 from __future__ import annotations
 
+from .logging_manager import LogManager
+from .wrappers import Drawing, Window
+
 
 def run() -> int:
+    log = LogManager.get()
+    window = Window(960, 540, "Beyond The Road")
     try:
-        import pyray as rl
-    except ImportError:
-        print("raylib kurulu değil. Çalıştırmak için: pip install raylib")
+        window.open()
+    except RuntimeError as exc:
+        log.error("pencere acilamadi: %s", exc)
+        print(exc)
         return 1
 
-    rl.init_window(960, 540, "Beyond The Road")
-    rl.set_target_fps(60)
-    while not rl.window_should_close():
-        rl.begin_drawing()
-        rl.clear_background(rl.Color(24, 26, 32, 255))
-        rl.draw_text("Beyond The Road", 24, 24, 40, rl.RAYWHITE)
-        rl.draw_text("engine iskeleti calisiyor", 24, 74, 20, rl.Color(150, 200, 255, 255))
-        rl.end_drawing()
-    rl.close_window()
+    window.set_target_fps(60)
+    try:
+        while window.is_open():
+            Drawing.begin()
+            Drawing.clear(24, 26, 32)
+            Drawing.text("Beyond The Road", 24, 24, 40, 245, 245, 245)
+            Drawing.text("engine iskeleti calisiyor", 24, 74, 20, 150, 200, 255)
+            Drawing.end()
+    finally:
+        window.close()
     return 0

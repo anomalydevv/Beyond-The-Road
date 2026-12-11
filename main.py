@@ -1,7 +1,7 @@
 """Beyond The Road — launcher.
 
-Akış: güncelleme kontrolü/uygulaması -> (gerekirse yeniden başlat) -> oyun iskeleti.
-Güncelleme raylib import edilmeden çalışır; ağ hatasında mevcut sürümle devam eder.
+Akış: günlük oturumu başlat -> güncelleme -> (gerekirse yeniden başlat) -> oyun iskeleti
+-> günlük oturumunu kapat. Güncelleme raylib import edilmeden çalışır; hata oyunu bloklamaz.
 """
 
 from __future__ import annotations
@@ -14,15 +14,17 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from AnomalyEngine import __version__  # noqa: E402
 from AnomalyEngine.config import UpdateConfig  # noqa: E402
-from AnomalyEngine.update.models import UpdateStatus  # noqa: E402
-from AnomalyEngine.update.updater import Updater  # noqa: E402
+from AnomalyEngine.logging_manager import LogManager  # noqa: E402
 from AnomalyEngine.update.github_client import GitHubClient  # noqa: E402
 from AnomalyEngine.update.installer import PackageInstaller  # noqa: E402
+from AnomalyEngine.update.models import UpdateStatus  # noqa: E402
+from AnomalyEngine.update.updater import Updater  # noqa: E402
 from AnomalyEngine.update.version_store import VersionStore  # noqa: E402
 
 
-def _run_update() -> None:
+def _run_update(log: LogManager) -> None:
     config = UpdateConfig.default(ROOT)
     updater = Updater(
         config=config,
@@ -31,22 +33,35 @@ def _run_update() -> None:
         installer=PackageInstaller(config),
     )
     result = updater.run()
+    log.info("guncelleme durumu: %s (%s)", result.status.value, result.message)
     if result.status is UpdateStatus.UPDATED and result.restart_required:
+        log.info("yeniden baslatiliyor (yeni surum)")
         print("[updater] güncellendi. Yeniden başlatılıyor...")
         os.execv(sys.executable, [sys.executable, str(ROOT / "main.py"), "--skip-update"])
 
 
 def main(argv) -> int:
-    skip_update = "--skip-update" in argv or "--no-update" in argv
-    if not skip_update:
-        try:
-            _run_update()
-        except Exception as exc:  # güncelleme asla oyunu bloklamaz
-            print("[updater] atlandı: {0}".format(exc))
+    log = LogManager.get()
+    log.session_start(__version__, argv)
 
-    from AnomalyEngine import bootstrap
+    exit_code = 1
+    try:
+        skip_update = "--skip-update" in argv or "--no-update" in argv
+        if not skip_update:
+            try:
+                _run_update(log)
+            except Exception as exc:  # güncelleme asla oyunu bloklamaz
+                log.warning("guncelleme atlandi: %s", exc)
 
-    return bootstrap.run()
+        from AnomalyEngine import bootstrap
+
+        exit_code = bootstrap.run()
+        return exit_code
+    except Exception as exc:
+        log.error("kritik hata: %s", exc)
+        raise
+    finally:
+        log.session_end(exit_code)
 
 
 if __name__ == "__main__":
