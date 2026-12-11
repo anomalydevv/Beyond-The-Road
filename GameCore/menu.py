@@ -92,14 +92,13 @@ class MainMenu:
         rl.draw_rectangle(0, 0, width, height, rl.Color(6, 8, 12, 140))
         self._draw_bottom_gradient(width, height)
 
-        logo_width = min(400, int(width * 0.38))
-        self._draw_logo(width, logo_width, int(height * 0.16))
+        logo_width = min(360, int(width * 0.34))
+        self._draw_logo(width, logo_width, int(height * 0.17))
 
         self._draw_buttons(width, height)
 
-        rl.draw_text("BTR  -  dev build", 24, height - 34, 14, rl.Color(*_MUTED))
-        self._draw_right_text(
-            "video: Pexels", width - 24, height - 30, 12, rl.Color(120, 126, 138, 255)
+        rl.draw_text(
+            "Made in iskender (AnomalyDev)", 24, height - 32, 13, rl.Color(*_MUTED)
         )
 
         if rl.get_time() < self._notice_until:
@@ -109,48 +108,69 @@ class MainMenu:
 
     def _draw_logo(self, screen_width: int, target_width: int, top: int) -> None:
         rl = require()
+        left = int(screen_width * 0.075)
         if self._logo is not None:
             aspect = self._logo.height / float(self._logo.width)
             target_height = int(target_width * aspect)
-            x = (screen_width - target_width) * 0.5
             rl.draw_texture_pro(
                 self._logo,
                 rl.Rectangle(0, 0, float(self._logo.width), float(self._logo.height)),
-                rl.Rectangle(x, float(top), float(target_width), float(target_height)),
+                rl.Rectangle(left, float(top), float(target_width), float(target_height)),
                 rl.Vector2(0, 0),
                 0.0,
                 rl.WHITE,
             )
         else:
-            self._draw_center_text("BEYOND THE ROAD", top, 40, rl.Color(*_WHITE))
+            self._draw_spaced_text("BEYOND THE ROAD", left, top, 38, 3, rl.Color(*_WHITE))
 
     def _draw_buttons(self, width: int, height: int) -> None:
+        rl = require()
         rects = self._button_rects(width, height)
+        skew = 16
         for index, ((label, _action), rect) in enumerate(zip(self._buttons, rects)):
             hovered = index == self._hover
-            rl = require()
-            if hovered:
-                rl.draw_rectangle_rec(rect, rl.Color(255, 255, 255, 22))
-                rl.draw_rectangle_lines_ex(rect, 1.0, rl.Color(*_ACCENT))
-            else:
-                rl.draw_rectangle_rec(rect, rl.Color(0, 0, 0, 45))
-                rl.draw_rectangle_lines_ex(rect, 1.0, rl.Color(255, 255, 255, 38))
-            color = _ACCENT if hovered else _WHITE
-            center_x = rect.x + rect.width * 0.5
-            self._draw_spaced_center(
-                label, center_x, int(rect.y + rect.height * 0.5 - 12), 24, 5, rl.Color(*color)
-            )
+            fill = rl.Color(255, 150, 70, 55) if hovered else rl.Color(0, 0, 0, 95)
+            border = rl.Color(*_ACCENT) if hovered else rl.Color(255, 255, 255, 55)
+            self._draw_parallelogram(rect, skew, fill, border)
+
+            bar = rl.Color(*_ACCENT) if hovered else rl.Color(255, 255, 255, 80)
+            bar_x = int(rect.x + skew + 14)
+            rl.draw_line(bar_x, int(rect.y + 12), bar_x, int(rect.y + rect.height - 12), bar)
+
+            text_color = rl.Color(*_ACCENT) if hovered else rl.Color(*_WHITE)
+            self._draw_spaced_text(label, int(rect.x + skew + 30), int(rect.y + rect.height * 0.5 - 12), 22, 5, text_color)
+
+            shift = 5 if hovered else 0
+            arrow_x = int(rect.x + rect.width - 30 + shift)
+            arrow_y = int(rect.y + rect.height * 0.5)
+            arrow_color = rl.Color(*_ACCENT) if hovered else rl.Color(255, 255, 255, 120)
+            rl.draw_line(arrow_x, arrow_y - 7, arrow_x + 8, arrow_y, arrow_color)
+            rl.draw_line(arrow_x + 8, arrow_y, arrow_x, arrow_y + 7, arrow_color)
 
     def _button_rects(self, width: int, height: int) -> List:
         rl = require()
-        button_width, button_height, gap = 240, 50, 18
-        total = len(self._buttons) * button_height + (len(self._buttons) - 1) * gap
-        start_y = height * 0.60 - total * 0.5
-        x = (width - button_width) * 0.5
+        button_width, button_height, gap = 300, 52, 16
+        left = int(width * 0.075)
+        start_y = int(height * 0.55)
         return [
-            rl.Rectangle(x, start_y + i * (button_height + gap), button_width, button_height)
+            rl.Rectangle(left, start_y + i * (button_height + gap), button_width, button_height)
             for i in range(len(self._buttons))
         ]
+
+    @staticmethod
+    def _draw_parallelogram(rect, skew: int, fill, border) -> None:
+        rl = require()
+        x, y, w, h = rect.x, rect.y, rect.width, rect.height
+        a = rl.Vector2(x + skew, y)
+        b = rl.Vector2(x + w, y)
+        c = rl.Vector2(x + w - skew, y + h)
+        d = rl.Vector2(x, y + h)
+        rl.draw_triangle(a, b, c, fill)
+        rl.draw_triangle(a, c, d, fill)
+        rl.draw_line(int(a.x), int(a.y), int(b.x), int(b.y), border)
+        rl.draw_line(int(b.x), int(b.y), int(c.x), int(c.y), border)
+        rl.draw_line(int(c.x), int(c.y), int(d.x), int(d.y), border)
+        rl.draw_line(int(d.x), int(d.y), int(a.x), int(a.y), border)
 
     def _hovered_index(self, x: float, y: float) -> int:
         rl = require()
@@ -175,18 +195,12 @@ class MainMenu:
         width = rl.measure_text(text, size)
         rl.draw_text(text, (rl.get_screen_width() - width) // 2, y, size, color)
 
-    def _draw_right_text(self, text: str, right: int, y: int, size: int, color) -> None:
+    def _draw_spaced_text(
+        self, text: str, x: int, y: int, size: int, spacing: int, color
+    ) -> int:
         rl = require()
-        width = rl.measure_text(text, size)
-        rl.draw_text(text, right - width, y, size, color)
-
-    def _draw_spaced_center(
-        self, text: str, center_x: float, y: int, size: int, spacing: int, color
-    ) -> None:
-        rl = require()
-        widths = [rl.measure_text(ch, size) for ch in text]
-        total = sum(widths) + spacing * (len(text) - 1)
-        x = center_x - total * 0.5
-        for ch, ch_width in zip(text, widths):
-            rl.draw_text(ch, int(x), y, size, color)
-            x += ch_width + spacing
+        cursor = float(x)
+        for ch in text:
+            rl.draw_text(ch, int(cursor), y, size, color)
+            cursor += rl.measure_text(ch, size) + spacing
+        return int(cursor - x)
