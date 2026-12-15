@@ -101,6 +101,7 @@ class ProceduralRigModel:
         self._pivots = {
             "cx": cx,
             "cz": cz,
+            "min_y": self.min_y,
             "shoulder_z": shoulder_z,
             "shoulder_y": shoulder_y,
             "arm_y_min": arm_y_min,
@@ -136,7 +137,9 @@ class ProceduralRigModel:
         )
 
     def pose(self, arm_left: float, arm_right: float, arm_lower: float,
-             leg_left: float, leg_right: float, tilt: float = 0.0) -> None:
+             leg_left: float, leg_right: float, tilt: float = 0.0,
+             reach_side: float = 0.0, reach_target=None,
+             reach_amount: float = 0.0) -> None:
         if self._model is None:
             return
         rl = require()
@@ -144,7 +147,7 @@ class ProceduralRigModel:
         cx, cz = p["cx"], p["cz"]
         height = p["height"]
         tilt_rot = _rot_x(tilt)
-        tilt_pivot = np.array([cx, p["hip_y"], cz], dtype=np.float32)
+        tilt_pivot = np.array([cx, p["min_y"], cz], dtype=np.float32)
 
         arm_rots = {
             -1.0: _rot_x(arm_left) @ _rot_z(-arm_lower),
@@ -191,6 +194,34 @@ class ProceduralRigModel:
                 + entry["leg_w"] * leg_result
                 + entry["rest_w"] * rest
             )
+
+            if (
+                reach_target is not None
+                and reach_amount > 0.0
+                and reach_side in (-1.0, 1.0)
+            ):
+                shoulder = arm_pivots[float(reach_side)]
+                target = np.asarray(reach_target, dtype=np.float32)
+                delta = target - shoulder
+                distance = float(np.linalg.norm(delta))
+                if distance > 1e-4:
+                    direction = (delta / distance).astype(np.float32)
+                    mask = side == reach_side
+                    if np.any(mask):
+                        weight = entry["arm_w"][:, 0] * float(reach_amount)
+                        relative = blended - shoulder
+                        projection = relative @ direction
+                        target_projection = projection + (distance - projection) * weight
+                        perpendicular = relative - np.outer(projection, direction)
+                        perpendicular = perpendicular * (1.0 - 0.65 * weight)[:, None]
+                        stretched = (
+                            shoulder
+                            + np.outer(target_projection, direction)
+                            + perpendicular
+                        )
+                        blended = blended.copy()
+                        blended[mask] = stretched[mask]
+
             if tilt != 0.0:
                 blended = (blended - tilt_pivot) @ tilt_rot.T + tilt_pivot
 

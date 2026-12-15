@@ -72,6 +72,18 @@ class Drawing:
         require().end_blend_mode()
 
     @staticmethod
+    def begin_blend_alpha() -> None:
+        """Saydam (alfa) karisimli cizim modu: cam gibi yarim saydam parcalar."""
+        _LOG.debug("Drawing.begin_blend_alpha")
+        rl = require()
+        rl.begin_blend_mode(rl.BLEND_ALPHA)
+
+    @staticmethod
+    def end_blend_alpha() -> None:
+        _LOG.debug("Drawing.end_blend_alpha")
+        require().end_blend_mode()
+
+    @staticmethod
     def line_3d(start, end, red: int = 255, green: int = 255, blue: int = 255, alpha: int = 255) -> None:
         rl = require()
         rl.draw_line_3d(
@@ -79,6 +91,25 @@ class Drawing:
             rl.Vector3(float(end[0]), float(end[1]), float(end[2])),
             rl.Color(int(red), int(green), int(blue), int(alpha)),
         )
+
+    @staticmethod
+    def lines_3d(segments, red: int = 255, green: int = 255, blue: int = 255, alpha: int = 255) -> None:
+        """Coklu 3D cizgi parcasini tek rlgl batch'inde cizer (hizli yol).
+
+        `segments` her ogesi (baslangic, bitis) olan bir listedir; tum parcalar
+        ayni rengi paylasir. Tek tek `line_3d` cagrilarinin yerine tel/ot gibi
+        kalabalik cizgilerde kullanilir.
+        """
+        items = list(segments)
+        if not items:
+            return
+        rl = require()
+        rl.rl_begin(rl.RL_LINES)
+        rl.rl_color4ub(int(red), int(green), int(blue), int(alpha))
+        for start, end in items:
+            rl.rl_vertex3f(float(start[0]), float(start[1]), float(start[2]))
+            rl.rl_vertex3f(float(end[0]), float(end[1]), float(end[2]))
+        rl.rl_end()
 
     @staticmethod
     def line(x1: float, y1: float, x2: float, y2: float, red: int = 255, green: int = 255, blue: int = 255, alpha: int = 255) -> None:

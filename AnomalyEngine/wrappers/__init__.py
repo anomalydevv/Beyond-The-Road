@@ -2,6 +2,7 @@
 
 from .animation import AnimatedModel, AnimationClip
 from .camera import Camera3D
+from .csg_model import CsgModel
 from .drawing import Drawing
 from .font import Font
 from .input import Input
@@ -10,6 +11,7 @@ from .model import ModelInstance, ModelLoader
 from .raycast import Raycaster, RayHit
 from .render_texture import RenderTexture
 from .shader import Shader
+from .texture import Texture
 from .video import VideoPlayer
 from .window import Window
 
@@ -30,4 +32,6 @@ __all__ = [
     "AnimatedModel",
     "AnimationClip",
     "Camera3D",
+    "CsgModel",
+    "Texture",
 ]

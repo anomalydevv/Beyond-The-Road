@@ -59,6 +59,31 @@ class WorldStore:
         _LOG.info("dunya olusturuldu: %s (seed=%s)", clean, seed)
         return WorldInfo(name=clean, seed=seed, created=created, path=path)
 
+    def delete(self, name: str) -> bool:
+        """Adi verilen dunya dosyasini siler.
+
+        Dosya adi create ile ayni kurallarla uretilir (yalnizca saves/*.btrw).
+        Dunya yoksa veya silinemezse False doner; basariliysa True.
+        """
+        clean = self._sanitize(name)
+        if not clean:
+            _LOG.warning("dunya silinemedi: gecersiz ad")
+            return False
+        path = self._dir / (clean.replace(" ", "_") + ".btrw")
+        if path.parent != self._dir:
+            _LOG.warning("dunya silinemedi: guvensiz yol: %s", path)
+            return False
+        if not path.is_file():
+            _LOG.warning("dunya silinemedi, bulunamadi: %s", clean)
+            return False
+        try:
+            path.unlink()
+        except OSError as exc:
+            _LOG.warning("dunya silinemedi: %s (%s)", clean, exc)
+            return False
+        _LOG.info("dunya silindi: %s", clean)
+        return True
+
     def _read_header(self, path: Path):
         try:
             with open(path, "rb") as handle:

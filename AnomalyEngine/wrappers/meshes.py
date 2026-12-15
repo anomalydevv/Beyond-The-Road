@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Optional, Sequence
 
 from ..logging_manager import LogManager
+from ..physics.math3d import quat_rotate, quat_to_axis_angle
 from ._raylib import require
 
 _LOG = LogManager.get()
@@ -53,6 +54,75 @@ class Shape:
     def unload(self) -> None:
         _LOG.info("Shape.unload")
         require().unload_model(self.model)
+
+    def draw_rotated(
+        self,
+        position,
+        scale,
+        camera,
+        orientation,
+        pivot=(0.0, 0.0, 0.0),
+        tint=None,
+    ) -> None:
+        """Modeli keyfi bir kuaterniyonla, verilen yerel pivot etrafinda cizer."""
+        rl = require()
+        if camera is not None:
+            self.surface.update(camera)
+        self.surface.update_material(self.material)
+        axis, angle = quat_to_axis_angle(orientation)
+        scaled_pivot = _scale_vec(pivot, scale)
+        offset = quat_rotate(orientation, scaled_pivot)
+        draw_position = (position[0] - offset[0], position[1] - offset[1], position[2] - offset[2])
+        scale_vec = _scale_vec((1.0, 1.0, 1.0), scale)
+        rl.draw_model_ex(
+            self.model,
+            rl.Vector3(float(draw_position[0]), float(draw_position[1]), float(draw_position[2])),
+            rl.Vector3(float(axis[0]), float(axis[1]), float(axis[2])),
+            float(angle),
+            rl.Vector3(float(scale_vec[0]), float(scale_vec[1]), float(scale_vec[2])),
+            tint or rl.WHITE,
+        )
+
+    def draw_wires_rotated(
+        self,
+        position,
+        scale,
+        camera,
+        orientation,
+        pivot=(0.0, 0.0, 0.0),
+        tint=(0, 255, 0, 255),
+    ) -> None:
+        """Ayni donus/pivot ile tel kafes (outline) cizer."""
+        rl = require()
+        axis, angle = quat_to_axis_angle(orientation)
+        scaled_pivot = _scale_vec(pivot, scale)
+        offset = quat_rotate(orientation, scaled_pivot)
+        draw_position = (position[0] - offset[0], position[1] - offset[1], position[2] - offset[2])
+        scale_vec = _scale_vec((1.0, 1.0, 1.0), scale)
+        color = rl.Color(int(tint[0]), int(tint[1]), int(tint[2]), int(tint[3]))
+        if hasattr(rl, "draw_model_wires_ex"):
+            rl.draw_model_wires_ex(
+                self.model,
+                rl.Vector3(float(draw_position[0]), float(draw_position[1]), float(draw_position[2])),
+                rl.Vector3(float(axis[0]), float(axis[1]), float(axis[2])),
+                float(angle),
+                rl.Vector3(float(scale_vec[0]), float(scale_vec[1]), float(scale_vec[2])),
+                color,
+            )
+        elif hasattr(rl, "draw_model_wires"):
+            uniform = scale if isinstance(scale, (int, float)) else float(scale[0])
+            rl.draw_model_wires(
+                self.model,
+                rl.Vector3(float(position[0]), float(position[1]), float(position[2])),
+                float(uniform),
+                color,
+            )
+
+
+def _scale_vec(value, scale):
+    if isinstance(scale, (int, float)):
+        return (value[0] * scale, value[1] * scale, value[2] * scale)
+    return (value[0] * scale[0], value[1] * scale[1], value[2] * scale[2])
 
 
 class PrimitiveFactory:

@@ -7,6 +7,7 @@ from typing import Optional, Sequence, Tuple
 
 from ..logging_manager import LogManager
 from ..wrappers._raylib import require
+from ..wrappers.texture import texture_filter_point
 
 _LOG = LogManager.get()
 
@@ -39,6 +40,9 @@ class Material:
         rl = require()
         if self.albedo_path:
             self._albedo = rl.load_texture(self.albedo_path)
+            if int(self._albedo.id) != 0:
+                # Pixel-art dokular keskin kalsin: nearest/point filtre.
+                rl.set_texture_filter(self._albedo, texture_filter_point())
         if self.normal_path:
             self._normal = rl.load_texture(self.normal_path)
         self._loaded = True

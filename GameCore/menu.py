@@ -11,11 +11,10 @@ from AnomalyEngine.wrappers import Font, VideoPlayer
 from AnomalyEngine.wrappers._raylib import require
 
 from GameCore import ui
-from GameCore.character_preview import CharacterPreview
 from GameCore.scene_manager import SceneManager
+from GameCore.screens.drive_scene import DriveScene
 from GameCore.screens.main_screen import MainScreen
 from GameCore.screens.settings_screen import SettingsScreen
-from GameCore.screens.test_scene import TestScene
 from GameCore.screens.together_screen import TogetherScreen
 from GameCore.screens.transition import LoadingTransition
 from GameCore.screens.worlds_screen import WorldsScreen
@@ -30,7 +29,6 @@ class MainMenu:
         self._video_enabled = video_enabled
         self._video: Optional[VideoPlayer] = None
         self._font: Optional[Font] = None
-        self._preview: Optional[CharacterPreview] = None
         self._quit = False
         self._transition: Optional[LoadingTransition] = None
         self._pending_world = ""
@@ -42,7 +40,7 @@ class MainMenu:
             "together": TogetherScreen(),
         }
         self._scene_manager = SceneManager()
-        self._scene_manager.register("test", TestScene(self._root))
+        self._scene_manager.register("drive", DriveScene(self._root))
         self._current_key = "main"
         self._current = self._screens["main"]
 
@@ -61,13 +59,6 @@ class MainMenu:
         for screen in self._screens.values():
             screen.load()
 
-        self._preview = CharacterPreview(self._root)
-        try:
-            if not self._preview.load():
-                self._preview = None
-        except Exception as exc:
-            _LOG.warning("karakter on izlemesi yuklenemedi: %s", exc)
-            self._preview = None
         video_path = self._root / "assets" / "menu_bg.mp4"
         if self._video_enabled and video_path.is_file():
             try:
@@ -85,9 +76,6 @@ class MainMenu:
         self._scene_manager.unload_all()
         for screen in self._screens.values():
             screen.unload()
-        if self._preview is not None:
-            self._preview.unload()
-            self._preview = None
         ui.set_font(None)
         if self._font is not None:
             self._font.unload()
@@ -148,19 +136,13 @@ class MainMenu:
             rl.clear_background(rl.Color(9, 11, 15, 255))
         rl.draw_rectangle(0, 0, width, height, rl.Color(6, 8, 12, 110))
 
-        if self._current_key == "main" and self._preview is not None:
-            preview_rect = rl.Rectangle(
-                width * 0.56, height * 0.06, width * 0.38, height * 0.86
-            )
-            self._preview.draw(preview_rect, rl.get_time())
-
         self._current.draw()
         if self._transition is not None:
             self._transition.draw()
 
     def _start_game(self, name: str) -> None:
         self._pending_world = name
-        self._scene_manager.switch("test", world_name=name)
+        self._scene_manager.switch("drive", world_name=name)
         self._current_key = "game"
         _LOG.info("oyun basladi: %s", name)
 

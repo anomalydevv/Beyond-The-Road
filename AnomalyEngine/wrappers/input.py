@@ -35,6 +35,30 @@ class Input:
         return bool(require().is_mouse_button_down(int(button)))
 
     @staticmethod
+    def primary_click_pressed() -> bool:
+        """Sol fare tek bas: menteseli kapi/kaput ve yakit kapagi etkilesimi."""
+        return bool(require().is_mouse_button_pressed(require().MOUSE_BUTTON_LEFT))
+
+    @staticmethod
+    def primary_click_down() -> bool:
+        """Sol fare basili: mentese surukleme / yakit aktarimi."""
+        return bool(require().is_mouse_button_down(require().MOUSE_BUTTON_LEFT))
+
+    @staticmethod
+    def secondary_click_down() -> bool:
+        """Sag fare: The Long Drive'da objeyi 4 yonde hareket ettirir / bos elde zoom."""
+        return bool(require().is_mouse_button_down(require().MOUSE_BUTTON_RIGHT))
+
+    @staticmethod
+    def middle_click_down() -> bool:
+        """Orta fare: tutulan objeyi dondurur."""
+        return bool(require().is_mouse_button_down(require().MOUSE_BUTTON_MIDDLE))
+
+    @staticmethod
+    def scroll() -> float:
+        return float(require().get_mouse_wheel_move())
+
+    @staticmethod
     def char_pressed() -> int:
         return int(require().get_char_pressed())
 
@@ -67,8 +91,73 @@ class Input:
         return bool(require().is_key_pressed(require().KEY_R))
 
     @staticmethod
+    def seat_pressed() -> bool:
+        """E tek bas: koltuga otur / koltuktan in."""
+        return bool(require().is_key_pressed(require().KEY_E))
+
+    @staticmethod
+    def grab_pressed() -> bool:
+        return bool(require().is_key_pressed(require().KEY_F))
+
+    @staticmethod
+    def grab_down() -> bool:
+        return bool(require().is_key_down(require().KEY_F))
+
+    @staticmethod
+    def grab_released() -> bool:
+        return bool(require().is_key_released(require().KEY_F))
+
+    @staticmethod
+    def equip_pressed() -> bool:
+        return bool(require().is_key_pressed(require().KEY_TAB))
+
+    @staticmethod
+    def zoom_down() -> bool:
+        return bool(require().is_key_down(require().KEY_Z))
+
+    @staticmethod
     def view_toggle_pressed() -> bool:
         return bool(require().is_key_pressed(require().KEY_V))
+
+    # -- arac surusu -----------------------------------------------------
+
+    @staticmethod
+    def throttle_down() -> bool:
+        """W basili: gaz (geri viteste fren)."""
+        return bool(require().is_key_down(require().KEY_W))
+
+    @staticmethod
+    def brake_down() -> bool:
+        """S basili: fren (dururken geri vites gazi)."""
+        return bool(require().is_key_down(require().KEY_S))
+
+    @staticmethod
+    def steer_axis() -> float:
+        """A/D direksiyon: -1 sol, +1 sag."""
+        rl = require()
+        value = 0.0
+        if rl.is_key_down(rl.KEY_D):
+            value += 1.0
+        if rl.is_key_down(rl.KEY_A):
+            value -= 1.0
+        return value
+
+    @staticmethod
+    def handbrake_down() -> bool:
+        return bool(require().is_key_down(require().KEY_SPACE))
+
+    @staticmethod
+    def ignition_pressed() -> bool:
+        """I tek bas: motoru calistir/durdur."""
+        return bool(require().is_key_pressed(require().KEY_I))
+
+    @staticmethod
+    def shift_up_pressed() -> bool:
+        return bool(require().is_key_pressed(require().KEY_UP))
+
+    @staticmethod
+    def shift_down_pressed() -> bool:
+        return bool(require().is_key_pressed(require().KEY_DOWN))
 
     @staticmethod
     def escape_pressed() -> bool:

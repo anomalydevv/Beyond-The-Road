@@ -25,6 +25,8 @@ class SurfaceShader:
         self.ground_color = (0.18, 0.16, 0.14)
         self.fog_color = (0.55, 0.62, 0.72)
         self.fog_density = 0.012
+        self._camera_key = None
+        self._material_key = None
         _LOG.debug("SurfaceShader.__init__")
 
     def load(self) -> None:
@@ -32,6 +34,8 @@ class SurfaceShader:
         rl = require()
         raw = self._shader.raw
         raw.locs[rl.SHADER_LOC_MAP_NORMAL] = rl.get_shader_location(raw, "texture1")
+        self._camera_key = None
+        self._material_key = None
         self._loaded = True
         _LOG.info("SurfaceShader yuklendi")
 
@@ -50,12 +54,27 @@ class SurfaceShader:
 
     def update_material(self, material) -> None:
         self._require_loaded()
+        # Ayni uniform degerleri tekrar tekrar GPU'ya yazilmaz; sicak cizim
+        # yolunda onemli CPU tasarrufu saglar.
+        key = (
+            float(material.metallic),
+            float(material.roughness),
+            float(material.normal_strength),
+            getattr(material, "_normal", None) is not None,
+        )
+        if key == self._material_key:
+            return
+        self._material_key = key
         material.apply_uniforms(self._shader)
 
     def update(self, camera) -> None:
         self._require_loaded()
         raw_camera = getattr(camera, "raw", camera)
         position = raw_camera.position
+        key = (float(position.x), float(position.y), float(position.z))
+        if key == self._camera_key:
+            return
+        self._camera_key = key
         self._shader.set_vec3("u_camera", position.x, position.y, position.z)
         self._shader.set_vec3("u_sun", *self.sun)
         self._shader.set_vec3("u_sunColor", *self.sun_color)
@@ -67,11 +86,13 @@ class SurfaceShader:
     def set_light(self, sun: Sequence[float]) -> None:
         _LOG.debug("SurfaceShader.set_light(%s)", sun)
         self.sun = (float(sun[0]), float(sun[1]), float(sun[2]))
+        self._camera_key = None
 
     def set_fog(self, color: Sequence[float], density: float) -> None:
         _LOG.debug("SurfaceShader.set_fog(%s, %s)", color, density)
         self.fog_color = (float(color[0]), float(color[1]), float(color[2]))
         self.fog_density = float(density)
+        self._camera_key = None
 
     def unload(self) -> None:
         self._shader.unload()

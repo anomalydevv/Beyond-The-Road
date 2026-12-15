@@ -41,3 +41,6 @@ class Camera3D:
     def move_to(self, position, target) -> None:
         self.set_position(position)
         self.set_target(target)
+
+    def set_fov(self, fovy: float) -> None:
+        self._camera.fovy = float(fovy)

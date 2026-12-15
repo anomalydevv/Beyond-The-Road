@@ -21,12 +21,14 @@ class LogManager:
     def __init__(self, root: Path) -> None:
         self._root = root
         self._logger = logging.getLogger("beyondtheroad")
-        self._logger.setLevel(logging.DEBUG)
+        self._level = self._resolve_level()
+        # Debug kayitlari yalnizca DEBUG seviyesinde uretilir; INFO'da sicak
+        # cizim yollarindaki debug cagrilari neredeyse sifir maliyetlidir.
+        self._logger.setLevel(self._level)
         self._logger.propagate = False
         self._handler: Optional[logging.Handler] = None
         self._current_day: Optional[date] = None
         self._started_at: Optional[float] = None
-        self._level = self._resolve_level()
 
     @classmethod
     def get(cls) -> "LogManager":
