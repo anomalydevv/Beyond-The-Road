@@ -23,7 +23,9 @@ if /i "%~1"=="--test" (
     if errorlevel 1 exit /b 1
     exit /b 0
 )
-"%RUNTIME%\Scripts\python.exe" main.py
+set "MODE="
+if /i "%~1"=="--offline" set "MODE=--offline"
+"%RUNTIME%\Scripts\python.exe" main.py %MODE%
 if errorlevel 1 goto :error
 exit /b 0
 :missing

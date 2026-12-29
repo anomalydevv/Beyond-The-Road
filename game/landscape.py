@@ -3,6 +3,7 @@
 from math import cos, pi, sin
 from random import Random
 
+from .layout import MARKETS
 from .mesh import BLACK, GOLD, IRON, IVORY, RUBBER, SILVER, WHITE
 
 
@@ -66,6 +67,46 @@ def cactus(g, rng, x, y, z, detailed):
     h = rng.uniform(1.38, 3.65)
     r = 0.12 + 0.02 * (h - 1.8)
     col = rng.choice((0x667942, 0x7A853D, 0x486C45))
+    if detailed:
+        count = 20
+
+        def ribbed(points, width):
+            prev = None
+            for cx, cy, cz, scale in points:
+                ring = []
+                for j in range(count):
+                    a = j * 2 * pi / count
+                    radius = width * scale * (0.84 if j % 2 else 1)
+                    ring.append((cx + cos(a) * radius, cy, cz + sin(a) * radius))
+                if prev:
+                    for j in range(count):
+                        g.face((prev[j - 1], ring[j - 1], ring[j], prev[j]), col if j % 2 else 0x546D3B)
+                prev = ring
+            g.face(prev[::-1], 0x9BA858)
+
+        ribbed(
+            [
+                (x, y + h * t, z, s)
+                for t, s in ((0, 0.9), (0.45, 1.08), (0.93, 0.91), (0.985, 0.61), (1, 0.15))
+            ],
+            r,
+        )
+        for side in (-1, 1):
+            angle = rng.random() * 1.7
+            u, v = side * cos(angle), side * sin(angle)
+            base = y + h * (0.43 + 0.085 * side)
+            arm = r * 0.72
+            points = [(x, base, z)]
+            for j in range(1, 6):
+                a = j * pi / 10
+                points.append((x + u * 0.41 * sin(a), base + 0.37 * (1 - cos(a)), z + v * 0.41 * sin(a)))
+                R(points[-2], points[-1], arm, col, 10)
+            cx, cy, cz = points[-1]
+            top = cy + h * rng.uniform(0.13, 0.28)
+            ribbed([(cx, cy - 0.045, cz, 1), (cx, top - 0.063, cz, 0.96), (cx, top, cz, 0.43)], arm)
+            if rng.random() < 0.32:
+                R((cx, top, cz), (cx, top + 0.066, cz), 0.024, 0xCF5637, 6, 255, 0.043)
+        return
     R((x, y, z), (x, y + h, z), r, col, 7, 255, 0.81 * r)
     R((x, y + h, z), (x, y + h + 0.113, z), r * 0.81, 0x768842, 7, 255, 0.044)
     for j in range(1 + int(detailed)):
@@ -84,6 +125,20 @@ def cactus(g, rng, x, y, z, detailed):
                 255,
                 0.042,
             )
+
+
+def wilderness(g, path, seed, index, column):
+    for tile in range(column - 1, column + 2):
+        rng = Random(seed + index * 1337 + tile * 70139)
+        for i in range(25):
+            offset = tile * 256 + rng.uniform(-128, 128)
+            if abs(offset) < 155:
+                continue
+            x, y, z = path(index * 256 + rng.uniform(0, 256), offset, -0.16)
+            if i % 4:
+                rock(g, rng, x, y, z, rng.uniform(0.23, 1.34), 0xB2754D)
+            else:
+                cactus(g, rng, x, y, z, abs(tile - column) == 0)
 
 
 def scrub(g, x, y, z, s):
@@ -112,7 +167,7 @@ def roadside(g, path, detail, seed, index, scenery):
 
     for i in range(-(-start // 38), -(-(start + 256) // 38)):
         yield
-        if not i:
+        if i >= 0:
             continue
         x, y, z = pole(i)
         base = path(i * 38, 7, -0.17)
@@ -141,7 +196,7 @@ def roadside(g, path, detail, seed, index, scenery):
             B(x + 0.31, y - 0.973, z, 0.748, 0.082, 0.151, IRON)
     for d in range(0, 256, 32):
         z = start + d
-        if abs(z) < 35:
+        if z > -35:
             continue
         for side in (-1, 1):
             x, y, v = path(z, 5.679 * side, 0)
@@ -173,18 +228,110 @@ def roadside(g, path, detail, seed, index, scenery):
         yield
 
 
+def market(g, x, y, d, color, plaster):
+    b = g.box
+    b(x, y + 1.85, d + 11.9, 12, 3.7, 0.2, plaster)
+    for side in (-1, 1):
+        b(x + side * 5.9, y + 1.85, d + 9, 0.2, 3.7, 6, plaster)
+        b(x + side * 3.55, y + 1.85, d + 6, 4.9, 3.7, 0.2, plaster)
+        b(x + side * 3.55, y + 1.55, d + 5.875, 3.8, 1.67, 0.06, 0x344D55, 247)
+        b(x + side * 1.11, y + 1.36, d + 5.9, 0.12, 2.72, 0.21, color)
+        for j in range(4):
+            b(x + side * 4.85, y + 0.22 + j * 0.51, d + 9, 1, 0.075, 4, IRON)
+            for k in range(7):
+                b(
+                    x + side * 4.74,
+                    y + 0.43 + j * 0.51,
+                    d + 7.48 + k * 0.5,
+                    0.6,
+                    0.34,
+                    0.39,
+                    (0xC74622, 0x327470, GOLD, IVORY)[(j + k) % 4],
+                )
+    b(x, y + 3.12, d + 6, 2.2, 1.18, 0.2, plaster)
+    b(x, y + 0.46, d + 9.86, 4.2, 0.92, 0.76, color)
+    b(x, y + 0.954, d + 9.86, 4.32, 0.08, 0.84, IVORY)
+    b(x - 1.45, y + 1.14, d + 9.86, 0.57, 0.32, 0.39, BLACK)
+    b(x - 1.45, y + 1.16, d + 9.658, 0.43, 0.15, 0.02, 0x8CDEAE, 252)
+    for u in (-3, 0, 3):
+        b(x + u, y + 3.64, d + 9, 1.84, 0.06, 0.38, IVORY, 252)
+    # Shopkeeper faces the opening at negative Z.
+    g.chamfer(x, y + 0.92, d + 10.68, 0.64, 0.86, 0.48, 0.14, 0x265254)
+    g.rod((x, y + 1.38, d + 10.68), (x, y + 1.57, d + 10.68), 0.29, IVORY, 20, 255, 0.265)
+    g.rod((x, y + 1.31, d + 10.68), (x, y + 1.38, d + 10.68), 0.215, IVORY, 20, 255, 0.29)
+    g.rod((x, y + 1.57, d + 10.68), (x, y + 1.71, d + 10.68), 0.3, color, 20, 255, 0.21)
+    b(x, y + 1.59, d + 10.4, 0.54, 0.047, 0.32, color)
+    for side in (-1, 1):
+        g.rod((x + 0.1 * side, y + 1.42, d + 10.41), (x + 0.1 * side, y + 1.52, d + 10.41), 0.035, BLACK, 10)
+        g.rod(
+            (x + 0.27 * side, y + 1.18, d + 10.65), (x + 0.45 * side, y + 1.04, d + 10.03), 0.089, IVORY, 12
+        )
+        g.rod((x + 0.16 * side, y + 0.04, d + 10.68), (x + 0.16 * side, y + 0.62, d + 10.68), 0.12, BLACK, 10)
+    for side in (-1, 1):
+        for row in range(4):
+            b(x + side * 2.95, y + 0.59 + row * 0.55, d + 11.48, 3.6, 0.08, 0.61, 0x775033, 242)
+            for j in range(8):
+                u = x + side * (1.44 + 0.43 * j)
+                tint = (0xB4492D, 0x3B787C, 0xE5B054, 0xC7D2BD)[(j + row) % 4]
+                b(u, y + 0.82 + row * 0.55, d + 11.43, 0.35, 0.385, 0.38, tint)
+                b(u, y + 0.85 + row * 0.55, d + 11.23, 0.26, 0.09, 0.015, IVORY)
+    b(x, y + 2.51, d + 11.72, 2.46, 0.74, 0.09, IRON)
+    g.lettering("MARKET", x, y + 2.51, d + 11.66, 0.091, IVORY, True, 252)
+    b(x, y + 2.84, d + 11.64, 2.46, 0.04, 0.12, color)
+    b(x, y + 0.75, d + 9.46, 4.18, 0.065, 0.02, IVORY)
+    for j in range(3):
+        b(x + 1.4 + j * 0.2, y + 1.11, d + 9.76, 0.14, 0.23, 0.17, (GOLD, IVORY, 0x397873)[j])
+
+
 def building(g, x, y, d, k):
     B, R = g.box, g.rod
-    color = (0xB4492D, 0x28616A, 0x784333, 0x934A36, 0x475965, 0x248076)[k]
-    plaster = (0xDBC7A7, 0xB6AAA0, 0x926F53, 0xE4C4A3, 0x9AABA8, 0xF0DCA9)[k]
+    if k in (6, 7):
+        concrete = 0xAA9279 if k == 6 else 0x918F82
+        B(x, y + 0.07, d + 9, 12, 0.14, 6, concrete)
+        for level in range(1 if k == 6 else 3):
+            h = y + level * 3.2
+            for side in (-1, 1):
+                B(x + side * 5.88, h + 1.62, d + 9, 0.23, 3.24, 6, concrete)
+            B(x, h + 1.58, d + 11.94, 12, 3.16, 0.18, concrete)
+            if k == 6:
+                for j in range(12):
+                    B(x - 5.5 + j, y + 0.52 + (j % 3) * 0.23, d + 6, 1, 1.04 + (j % 3) * 0.46, 0.32, 0xA36549)
+                for j in range(15):
+                    B(
+                        x - 5 + j * 0.7,
+                        y + 0.23,
+                        d + 5 + (j % 4) * 0.21,
+                        0.67,
+                        0.46,
+                        0.4,
+                        concrete,
+                        255,
+                        j * 0.71,
+                    )
+                for j in (-4, -2, 0, 2, 4):
+                    R((x + j, y + 3.1, d + 12), (x + j + 0.5, y + 1.36, d + 6), 0.112, 0x71402B, 6, 242)
+            else:
+                B(x, h + 3.19, d + 9, 12.4, 0.22, 6.3, concrete)
+                B(x, h + 0.57, d + 6, 12, 1.14, 0.27, concrete)
+                B(x, h + 1.72, d + 6.2, 11.85, 2.6, 0.12, BLACK)
+                for j in range(-3, 4):
+                    B(x + 2 * j, h + 1.8, d + 6, 0.24, 2.56, 0.28, concrete)
+                    if j > -3 and j % 2 == level % 2:
+                        B(x + 2 * j - 0.98, h + 1.95, d + 5.8, 1.98, 0.155, 0.09, 0x77553C, 242)
+        return
+    color = (0xB4492D, 0x28616A, 0x784333, 0x934A36, 0x475965, 0x248076, 0, 0, 0xAE3B37)[k]
+    plaster = (0xDBC7A7, 0xB6AAA0, 0x926F53, 0xE4C4A3, 0x9AABA8, 0xF0DCA9, 0, 0, 0xF3F0DE)[k]
     # Slab and expansion joints sit on the same level pad as the parked vehicle.
     B(x, y - 0.096, d + 4, 15.3, 0.187, 18.9, 0xAD9E88, 248)
     for u in (-5.02, -2.54, 0, 2.54, 5.02):
         B(x + u, y - 0.001, d, 0.024, 0.002, 10.747, 0x63594C, 236)
     for j in (-1, 1):
         B(x + 3.191 * j, y + 0.0005, d, 0.084, 0.003, 8.905, 0xE9CC82, 236)
-    B(x, y + 1.04, d + 9, 12, 5.51, 6, plaster)
-    B(x, y - 0.224, d + 9, 12.14, 1.41, 6.14, color)
+    if k in MARKETS:
+        market(g, x, y, d, color, plaster)
+    else:
+        B(x, y + 1.04, d + 9, 12, 5.51, 6, plaster)
+        B(x, y - 0.224, d + 9, 12.14, 1.41, 6.14, color)
     B(x, y + 3.849, d + 9, 12.51, 0.286, 6.51, color)
     B(x, y + 3.713, d + 9, 12.56, 0.058, 6.55, IVORY)
     front = d + 5.891
@@ -204,7 +351,7 @@ def building(g, x, y, d, k):
             B(x, y + 0.113 + j * 0.249, front - 0.085, width - 0.213, 0.231, 0.072, 0x737D7D)
         for j in (-1, 1):
             B(x + j * width * 0.22, y + 1.895, front - 0.142, 1.09, 0.319, 0.084, 0x24414B)
-    else:
+    elif k not in MARKETS:
         B(x, y + 0.985, front, 1.85, 3.321, 0.126, IRON)
         B(x, y + 1.213, front - 0.082, 1.628, 2.497, 0.067, color)
         B(x, y + 1.737, front - 0.128, 1.342, 1.11, 0.055, 0x436164, 247)
@@ -282,7 +429,7 @@ def building(g, x, y, d, k):
                 B(x + 6.04 * j, y + 1.966, d + 6.154 + a * 0.466, 0.126, 3.14, 0.079, IRON)
     B(x, y + 3.137, front - 0.088, 10, 0.864, 0.123, color)
     g.lettering(
-        ("BENZIN", "SERVIS", "HURDA", "EV", "DEPO", "MOLA")[k],
+        ("BENZIN MARKET", "SERVIS", "HURDA", "EV", "DEPO", "MARKET", "", "", "KLINIK")[k],
         x,
         y + 3.138,
         front - 0.161,

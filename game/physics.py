@@ -1,6 +1,6 @@
 from math import atan2, hypot, pi, sin, tan
 
-from . import haul
+from . import haul, weather
 from .layout import (
     ENGINES,
     FACTORY,
@@ -75,11 +75,19 @@ def fault(c):
 
 def shift(c, d):
     g = c["gear"] + d
-    if not -1 <= g <= 5:
+    if not -1 <= g <= len(MODELS[c["model"]][5]):
         return
     if (g < 0 and c["speed"] > 1) or (g > 0 and c["speed"] < -1):
         return
     c["gear"] = g
+
+
+def efficiency(c):
+    if c["model"] not in ("truck", "pickup"):
+        return 1.0
+    if c["cylinders"] != 8:
+        return 0.68 if c["model"] == "truck" else 0.86
+    return 1.0 if c.get("engine_model", c["model"]) == c["model"] else 0.84
 
 
 def step_car(w, c, keys, dt):
@@ -91,15 +99,24 @@ def step_car(w, c, keys, dt):
     radius = 0.49 if model == "truck" else 0.36
     engine = ENGINES[c.get("cylinders", FACTORY[model])]
     baseline = ENGINES[FACTORY[model]]
-    torque *= engine[0] / baseline[0]
+    fit = efficiency(c)
+    torque *= engine[0] / baseline[0] * fit
+    c["pop"] = max(0, c.get("pop", 0) - dt)
+    c["slide"] = max(0, c.get("slide", 0) - dt * 1.85)
     trailer = w.get("trailers", {}).get(c.get("trailer", ""))
+    c["handbrake"] = "hand" in keys
+    if trailer and trailer.get("ramp"):
+        c.update(speed=0.0, side=0.0, brake=True)
+        return
     if trailer:
-        mass += 1320
-    c["brake"] = "brake" in keys
+        mass += 1320 + (560 if trailer.get("box") else 0) + trailer.get("payload", 0)
+    c["boost"] = False
+    c["brake"] = "brake" in keys or c["handbrake"]
     if c["running"] and fault(c):
         c["running"] = False
     if (
         not c["running"]
+        and not c.get("thrust")
         and moving < 0.01
         and abs(c["side"]) < 0.01
         and abs(c["rise"]) < 0.01
@@ -109,7 +126,7 @@ def step_car(w, c, keys, dt):
         c["temp"] = max(25, c["temp"] - dt * 1.5)
         c["rpm"] = 0.0
         return
-    sand = abs(x - road(z, w["seed"])) > 4.6
+    sand = z > 0 or abs(x - road(z, w["seed"])) > 4.6
     gas = "gas" in keys
     brake = "brake" in keys
     hand = "hand" in keys or not keys and not c["running"] and moving < 0.2
@@ -139,11 +156,39 @@ def step_car(w, c, keys, dt):
     target = max(idle, moving * abs(ratio) * 9.5493 / radius, 5500 if gas and not gear else 0)
     c["rpm"] += ((min(target, 6900) if c["running"] else 0) - c["rpm"]) * dt * 8
     rpm = c["rpm"]
+    if c["running"] and c.get("throttle") and not gas and rpm > 3400 and not c["pop"]:
+        c["pop"] = 0.17
+        c["pop_tick"] = w["tick"]
+    c["throttle"] = gas
     power = 0.0
+    boost = (
+        "boost" in keys
+        and gas
+        and gear > 0
+        and c["running"]
+        and c.get("nitro", 0) > 0
+        and c["temp"] < 108
+        and not missing(c)
+    )
+    c["boost"] = boost
+    if boost:
+        c["nitro"] = max(0, c["nitro"] - dt)
     if c["running"]:
-        c["fuel"] = max(0, c["fuel"] - dt * engine[1] * (0.001 + (0.009 + rpm * 0.000003 if gas else 0)))
-        cooled = "radiator" in c["parts"] and c["coolant"] > 0.5
-        c["temp"] += dt * ((84 - c["temp"]) * 0.05 if cooled else 0.39 + 0.0001 * rpm)
+        c["fuel"] = max(
+            0, c["fuel"] - dt * engine[1] / fit * (0.001 + (0.009 + rpm * 0.000003 if gas else 0))
+        )
+        # Thermostat opens gradually. Airflow, fan and coolant govern heat rejection.
+        fill = min(1, c["coolant"] / 5.0) if "radiator" in c["parts"] else 0
+        thermostat = clamp((c["temp"] - 77) / 15, 0, 1)
+        heat = (
+            0.64 + rpm * 0.00012 + gas * (0.45 + 0.34 * bool(trailer)) + 2.8 * boost + 0.48 * (c["oil"] < 0.3)
+        )
+        cooling = (c["temp"] - 25) * (
+            0.003 + fill * thermostat * (0.018 + 0.00054 * min(40, moving) + 0.019 * (c["temp"] > 96))
+        )
+        c["temp"] += dt * (heat - cooling)
+        if c["temp"] > 108:
+            c["coolant"] = max(0, c["coolant"] - dt * 0.012 * (c["temp"] - 108))
         if c["temp"] > 107 or c["oil"] < 0.3:
             c["health"] = max(0, c["health"] - dt * (0.7 if c["oil"] < 0.3 else 0.4))
         if gas and not missing(c):
@@ -153,7 +198,10 @@ def step_car(w, c, keys, dt):
                 power *= 0.48
     else:
         c["temp"] = max(25, c["temp"] - dt)
-    grip = (0.48 if sand else 1) * (0.35 if hand else 1)
+    sky = weather.conditions(w["seed"], w.get("tick", 0))
+    wet = 0 if weather.sheltered(x, z) else sky.wet
+    adhesion = 1 - wet * (0.09 if sand else 0.225)
+    grip = (0.48 if sand else 1) * (0.35 if hand else 1) * adhesion
     steer = ("right" in keys) - ("left" in keys)
     # Bicycle steering saturates at tyre grip. Excess input scrubs speed instead
     # of multiplying lateral acceleration without bound at high road speeds.
@@ -161,16 +209,31 @@ def step_car(w, c, keys, dt):
     c["turn"] += (steer * steering - c["turn"]) * min(1, dt * (5.8 if steer else 8.1))
     desired = v * tan(c["turn"]) / (length * 0.63)
     limit = (5.8 if sand else 9.35) * (0.86 if trailer else 1.0) * (0.83 if hand else 1.0)
+    limit *= adhesion * (1.13 if model == "sport" and not sand else 1.0)
     max_yaw = min(1.05, limit / max(1.0, moving))
-    yaw = clamp(desired, -max_yaw, max_yaw)
+    if hand and steer and moving > 7 and not trailer and not c["flip"]:
+        c["slide"] = min(1, c["slide"] + dt * 5.8)
+    slip = c["slide"]
+    grip *= 1 - 0.76 * slip
+    yaw = clamp(desired, -max_yaw, max_yaw) * (1 + 1.05 * slip)
     traction = clamp(power, -4.25, 4.25) if low_range else clamp(power, -6, 6) * (0.58 if sand else 1)
-    acc = traction - 9.81 * sin(c["pitch"])
+    if boost:
+        traction += 3.6
+    if hand:
+        traction *= 0.38
+    acc = traction + clamp(c.get("thrust", 0) / mass, -14, 14) - 9.81 * sin(c["pitch"])
     friction = (0.9 if sand else 0.14) + (0.0013 if sand else 0.00042) * v * v
-    friction += int(brake) * (5 if sand else 9) + hand * 5 + (not gas and gear != 0) * 0.48
+    friction += (
+        int(brake) * (5 if sand else 10.4 if model == "sport" else 9) * adhesion
+        + hand * 5 * adhesion
+        + (not gas and gear != 0) * 0.48
+    )
     friction += min(2.45, max(0.0, abs(desired * v) - limit) * 0.17)
     v += acc * dt
     v -= clamp(v, -friction * dt, friction * dt)
     lateral = yaw * v
+    if moving > 3 and sky.storm and not weather.sheltered(x, z):
+        c["side"] += sky.wind * dt * (0.18 if trailer else 0.081)
     c["side"] += (-lateral - c["side"] * grip * 8.6) * dt
     c["side"] = clamp(c["side"], -min(moving * 0.55, 5.5), min(moving * 0.55, 5.5))
     # Tip only if an already tilted chassis is still being loaded on one side.
@@ -184,6 +247,13 @@ def step_car(w, c, keys, dt):
         v *= 0.94
         if c["flip"] == pi:
             v = 0
+    # Side acceleration and air pressure act on unlatched doors.
+    for slot, t in tuple(c["open"].items()):
+        if slot.startswith("door_") and 0.015 < t < 1 and "goal:" + slot not in c["open"]:
+            side = -1 if slot.endswith(("0", "2")) else 1
+            force = -side * lateral * 0.46 - v * abs(v) * 0.009 * t
+            if abs(force) > 0.24:
+                c["hinges"][slot] = clamp(c["hinges"].get(slot, 0) + force * dt, -4, 4)
     a += yaw * dt
     dx, dz = rotate(c["side"] * dt, -v * dt, a)
     nx, nz = x + dx, z + dz
@@ -215,14 +285,16 @@ def step_car(w, c, keys, dt):
     if abs(nz) < 40 or moving > 0.01 or abs(c["side"]) > 0.01:
         blocks = list(obstacles(w, nz))
         for t in w.get("trailers", {}).values():
-            if t is not trailer and dist(t, c) < 10:
+            if t is not trailer and dist(t, c) < 15:
                 # A tractor may back under the raised front end to reach the pin.
-                if model == "truck" and not t["tow"]:
+                if model == "truck" and not t["tow"] and not t.get("ramp"):
                     u, d = rotate(0, 1.45, t["a"])
                     blocks.append((t["x"] + u, t["z"] + d, 2.49, 4.18, t["a"]))
                 else:
                     blocks.append(haul.box(t))
-        blocks.extend(carbox(o) for o in w["cars"].values() if c is not o and dist(c, o) < 9)
+        blocks.extend(
+            carbox(o) for o in w["cars"].values() if c is not o and not o.get("carrier") and dist(c, o) < 10
+        )
         for offset in (-1, 0, 1):
             qx, qz = rotate(0, offset * (length - width) * 0.5, a)
             if any(hit(nx + qx, nz + qz, b, width * 0.46) for b in blocks):
@@ -247,7 +319,15 @@ def impact(w, c, speed, end):
     if speed < 5.8 or c.get("impact", 0) > 0:
         return
     c["impact"] = 0.65
+    for slot in c["parts"]:
+        if slot.startswith("door_") and (speed > 18 or c["open"].get(slot, 0) > 0.02):
+            c["open"].pop("goal:" + slot, None)
+            c["hinges"][slot] = clamp(speed * 0.105, 0, 4)
     c["health"] = max(0, c["health"] - (speed - 5.8) * 0.76)
+    if speed >= 28:
+        for p in w["people"].values():
+            if any(w["cars"].get(p.get(key)) is c for key in ("car", "cabin")):
+                p["fatal"] = True
     if speed < 11:
         return
     from .interaction import anchor, attached
@@ -281,7 +361,7 @@ def impact(w, c, speed, end):
             rust=c.get("rust", {}).pop(s, 1.0),
         )
         if s == "motor":
-            o.update(health=c["health"], cylinders=c["cylinders"])
+            o.update(health=c["health"], cylinders=c["cylinders"], model=c.get("engine_model", c["model"]))
         if s == "radiator":
             c["coolant"] *= 0.16
         c["parts"].remove(s)

@@ -24,7 +24,7 @@ from game.layout import (
     leaf,
 )
 from game.mesh import Geo
-from game.vehicles import steering, support
+from game.vehicles import centre_mirror, mirror_position, steering, support
 
 if not bpy.app.background or bpy.data.filepath:
     raise RuntimeError("Use a fresh Blender background process")
@@ -39,17 +39,25 @@ def finish(rgba):
     materials[rgba] = mat
     tag = rgba[3]
     color = tuple((v / 255.0) ** 2.2 for v in rgba[:3]) + (1.0,)
-    mat.diffuse_color = (*color[:3], 0.29 if tag == 251 else 1.0)
+    mat.diffuse_color = (*color[:3], 0.29 if tag in (226, 251) else 1.0)
     mat.use_nodes = True
     nodes = mat.node_tree.nodes
     links = mat.node_tree.links
     bsdf = nodes.get("Principled BSDF")
     bsdf.inputs["Base Color"].default_value = color
-    bsdf.inputs["Metallic"].default_value = {247: 0.88, 254: 0.26, 245: 0.35}.get(tag, 0.025)
-    bsdf.inputs["Roughness"].default_value = {247: 0.21, 251: 0.09, 253: 0.29, 254: 0.36, 246: 0.85}.get(
-        tag, 0.62
-    )
-    if tag == 251:
+    bsdf.inputs["Metallic"].default_value = {229: 0.74, 247: 0.88, 254: 0.26, 245: 0.35}.get(tag, 0.025)
+    bsdf.inputs["Roughness"].default_value = {
+        226: 0.09,
+        227: 0.08,
+        228: 0.37,
+        229: 0.32,
+        247: 0.21,
+        251: 0.09,
+        253: 0.29,
+        254: 0.36,
+        246: 0.85,
+    }.get(tag, 0.62)
+    if tag in (226, 251):
         bsdf.inputs["Alpha"].default_value = 0.275
         bsdf.inputs["Transmission Weight"].default_value = 0.31
     elif tag in (250, 252):
@@ -134,14 +142,26 @@ for j, m in enumerate(SLOTS):
         rear = parts["rear"]
         rear.location -= parts["trunk"].location
         rear.parent = parts["trunk"]
-    wheel = add(c, m + " / Direksiyon", steering(), (-0.43, PROFILE[m][2] - 0.121, cabin(m)[0] + 0.484))
+    add(c, m + " / Dikiz", centre_mirror(m), mirror_position(m)[:3]).parent = body
+    wheel = add(
+        c, m + " / Direksiyon", steering(m == "sport"), (-0.43, PROFILE[m][2] - 0.121, cabin(m)[0] + 0.484)
+    )
     wheel.rotation_euler[0] = -0.316
     wheel.parent = body
 
-supplies = group("07 / Atölye malzemeleri")
+supplies = group("08 / Atölye malzemeleri")
 for j, n in enumerate((4, 8, 12, 16)):
     add(supplies, "V" + str(n), component("truck", "motor", n), (-5.42 + j * 1.05, 0.29, -10))
+for j, slot in enumerate(
+    ("rifle", "smg", "pistol", "medkit", "food", "nitro", "jet", "rocket", "switch", "wrench", "spot")
+):
+    add(supplies, slot, component("sedan", slot), (8 + j * 0.55, 1.25, -10))
 add(supplies, "Zımpara P120", component("truck", "sandpaper"), (-15.65, 1.053, -8))
+box = add(supplies, "Beyaz araç taşıyıcı", haul.enclosed(False, False), (5, 0, -23))
+add(supplies, "Yükleme rampası", haul.ramp(True), (5, haul.DECK, -17.89)).rotation_euler.x = 0.338
+for side in (-1, 1):
+    for axle in (1.744, 2.869):
+        add(supplies, "Taşıyıcı tekeri", haul.tyre(side, True), (5 + side * 1.075, 0.45, -23 + axle))
 flatbed = add(supplies, "Dorse", haul.flatbed(False), (-4.9, 0, -21))
 for side in (-1, 1):
     for z in (1.744, 2.869):
@@ -152,15 +172,15 @@ for j, k in enumerate(FLUIDS):
 add(supplies, "Sehpa", support(1), (-0.57, 0, -10))
 add(supplies, "Usta", person(False), (-1.41, 0, -10))
 add(supplies, "Yolcu", person(True), (-2.16, 0, -10))
-outside = group("08 / Yol ve çöl")
+outside = group("09 / Yol ve çöl")
 add(outside, "Kuzey yolu", desert(-1, 44, 1), (0, 0, -256))
 add(outside, "Güney yolu", desert(0, 44, 1))
-stops = group("09 / Yol tesisleri")
+stops = group("10 / Yol tesisleri")
 for k, name in enumerate(STOPS):
     g = Geo()
     building(g, 0, 0, 0, k)
     add(stops, name, g, (36, 0, 20 * k - 50))
-rig = group("10 / Aydınlatma ve kamera")
+rig = group("11 / Aydınlatma ve kamera")
 for x in (-12, -4, 4, 12):
     for z in (-11, -6, -1, 4, 9):
         light = bpy.data.lights.new("Tavan", "AREA")

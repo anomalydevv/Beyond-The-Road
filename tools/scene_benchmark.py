@@ -5,6 +5,7 @@ from time import perf_counter
 
 import pyray as r
 
+from game import weather
 from game.physics import vehicle
 from game.render import Scene
 from game.sim import new_world, player
@@ -15,8 +16,6 @@ def run():
     w = new_world(44, 8)
     p = player("Test")
     w["people"]["0"] = p
-    c = vehicle("truck", 0, 0, 0, True)
-    w["cars"]["0"] = c
     try:
         for detail in (0, 1, 2):
             options = {"fov": 68, "detail": detail}
@@ -25,8 +24,13 @@ def run():
                 ("cockpit", 0, -61, False),
                 ("road", 0, -61, False),
                 ("night", 0, -61, True),
+                ("storm", 0, -61, False),
             ):
                 samples = []
+                wet = name == "storm"
+                w["tick"] = round((weather.front(44, 0)[0] + 60) * 60) if wet else 0
+                c = w["cars"]["0"] = vehicle("sport" if wet else "truck", 0, 0, 0, True)
+                scene.wide_mirror = wet
                 driving = z < 0
                 c.update(z=z if driving else 0, lights=night)
                 p.update(
@@ -41,13 +45,14 @@ def run():
                 for batch in range(6):
                     start = perf_counter()
                     for _ in range(14):
+                        w["tick"] += 1
                         w["clock"] += 1 / 6000
                         if driving:
                             c["z"] -= 0.13
                             c["spin"] -= 0.13 / 0.49
                             p["z"] = c["z"]
                         r.begin_drawing()
-                        scene.paint(w, p, name != "cockpit", options)
+                        scene.paint(w, p, name not in ("cockpit", "storm"), options)
                         r.end_drawing()
                     r.unload_image(r.load_image_from_screen())
                     if batch:

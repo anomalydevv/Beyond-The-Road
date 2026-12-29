@@ -84,6 +84,11 @@ class Garage(unittest.TestCase):
                 p.update(x=2.5 if tx >= 0 else -2.5, z=tz)
                 face(p, tx, ty, tz)
                 action(w, p, "use")
+                if o["slot"] in FLUIDS:
+                    for _ in range(500):
+                        if not p.get("pour"):
+                            break
+                        tick(w, {})
                 if p["hold"]:
                     drop(w, p)
             self.assertCountEqual(c["parts"], SLOTS[c["model"]])
@@ -111,6 +116,11 @@ class Garage(unittest.TestCase):
         action(w, b, "ignition")
         self.assertFalse(c["running"])
         action(w, a, "enter")
+        self.assertTrue(a["car"])
+        for _ in range(80):
+            tick(w, {})
+        action(w, a, "enter")
+        self.assertFalse(a["car"])
         a.update(x=-2, z=-1.43)
         face(a, -0.88, 0.36, -1.43)
         action(w, a, "remove")
@@ -121,6 +131,10 @@ class Garage(unittest.TestCase):
         action(w, a, "remove")
         drop(w, a)
         action(w, b, "enter")
+        for _ in range(80):
+            tick(w, {})
+        action(w, b, "enter")
+        self.assertFalse(b["car"])
         o = next(iter(w["items"].values()))
         for p in (a, b):
             p.update(x=o["x"] - 1.5, z=o["z"])

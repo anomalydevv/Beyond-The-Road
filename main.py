@@ -5,12 +5,14 @@ import math
 import os
 import random
 import sqlite3
+import sys
 import time
 from pathlib import Path
 
 import pyray as r
 
-from game import art, network, storage
+from game import art, devices, network, storage, survival
+from game.layout import NAMES
 from game.render import Scene, col
 from game.sim import STEP, new_world, player, tick
 from game.ui import (
@@ -41,8 +43,26 @@ def read_settings():
             if type(value) != type(d[k]):
                 continue
             if k == "keys":
-                if set(value) == set(KEYS) and all(i in CODES and i not in (0, 256) for i in value.values()):
-                    d[k] = value
+                if set(value) <= set(KEYS) and all(i in CODES and i not in (0, 256) for i in value.values()):
+                    if value.get("guide") == r.KEY_TAB and "map" not in value:
+                        value.pop("guide")
+                    d[k].update(value)
+                    for new in ("guide", "map", "mirror"):
+                        if new not in value and list(d[k].values()).count(d[k][new]) > 1:
+                            d[k][new] = next(
+                                i
+                                for i in (r.KEY_TAB, *range(r.KEY_A, r.KEY_Z + 1))
+                                if i not in d[k].values() and i != r.KEY_M
+                            )
+                    # Recover old bindings that used the host shortcut.
+                    for action, code in value.items():
+                        if code == r.KEY_M:
+                            preferred = getattr(r, "KEY_" + KEYS[action])
+                            d[k][action] = next(
+                                i
+                                for i in (preferred, *range(r.KEY_A, r.KEY_Z + 1))
+                                if i not in d[k].values() and i != r.KEY_M
+                            )
             elif (
                 isinstance(value, bool)
                 or (k in ("res", "detail") and value in range(3))
@@ -62,6 +82,7 @@ class Game:
         self.scene = None
         self.w = None
         self.host = None
+        self.transfer = None
         self.client = None
         self.finder = None
         self.rooms = {}
@@ -82,14 +103,17 @@ class Game:
             "ip": "",
         }
         self.limit = 4
-        self.guide = True
+        self.guide = False
+        self.map_open = False
         self.third = False
         self.yaw = 0.0
         self.look = 0.0
         self.prev_heading = 0.0
         self.prev_car = ""
+        self.purchase = None
         self.acc = 0
         self.wait = 0
+        self.last_pop = {}
         self.sync_saves()
         if not self.saves:
             self.ui.focus = 1
@@ -106,6 +130,8 @@ class Game:
 
     def go(self, mode):
         self.mode = mode
+        self.transfer = None
+        self.menu_roster = None
         self.ui.focus = 0
         if mode == "game":
             r.disable_cursor()
@@ -119,6 +145,7 @@ class Game:
                 obj.close()
         self.host = self.client = self.finder = None
         self.w = None
+        self.purchase = None
         self.pid = "0"
         self.values["code"] = ""
         if self.scene:
@@ -132,6 +159,7 @@ class Game:
         self.done = quit_game
 
     def begin(self, kind, slot=1, backup=False):
+        self.copy_to = None
         self.kind = kind
         self.slot = slot
         self.backup = backup
@@ -139,7 +167,8 @@ class Game:
         self.acc = 0
         self.prev_car = ""
         self.third = False
-        self.guide = True
+        self.guide = False
+        self.map_open = False
         if kind == "load" and "kişi" in self.saves.get(slot, ("", ""))[1]:
             self.go("resume_lan")
         else:
@@ -149,7 +178,11 @@ class Game:
         u = self.ui
         u.title("Yerel ağ kaydını aç")
         u.text("Oda şifresi kaydedilmez. İstersen bu oturuma yeni bir şifre koyabilirsin.", 80, 184, 23)
-        u.navigation(4)
+        u.navigation(5 if self.copy_to else 4)
+        if self.copy_to and u.button("Kapasite", 643, 243, 425, 54, str(self.limit) + " kişi"):
+            self.limit = 2 if self.limit == 8 else self.limit + 1
+        if self.copy_to:
+            u.text(f"Yuva {self.copy_to} için ayrı kopya", 645, 322, 22, AMBER)
         if u.button("Oda adı", 80, 243, 505, 54, self.values["room"]):
             self.edit("room", "Oda adı", "resume_lan")
         if u.button("Oda şifresi", 80, 313, 505, 54, "•" * len(self.values["code"]) or "Yok"):
@@ -182,11 +215,17 @@ class Game:
             else:
                 if self.kind == "load":
                     self.w = storage.load(self.slot, self.backup)
+                    if self.copy_to:
+                        self.w["limit"] = self.limit
                 else:
                     self.w = new_world(random.randrange(1, 1000000), self.limit if self.kind == "host" else 1)
                 storage.restore(self.w, "0", player(self.values["name"]))
                 if self.w["limit"] > 1:
                     self.host = network.Host(self.w, self.values["room"], self.values["code"])
+                    if self.copy_to:
+                        storage.save(self.w, self.copy_to, new_only=True)
+                        self.slot = self.copy_to
+                        self.copy_to = None
             self.scene = Scene()
         elif self.stage == 1:
             self.scene.prepare(art.garage)
@@ -200,12 +239,19 @@ class Game:
             if p["car"]:
                 self.prev_heading = self.w["cars"][p["car"]]["a"]
             i = math.floor(p["z"] / 256)
-            args = i, self.w["seed"], self.cfg["detail"]
+            args = (
+                i,
+                self.w["seed"],
+                self.cfg["detail"],
+                round((p["x"] - art.road(p["z"], self.w["seed"])) / 256),
+            )
             self.scene.prepare(art.desert, args)
         else:
             self.go("game")
             if self.host:
-                self.message("Oda açıldı  •  " + network.address())
+                self.message(
+                    "Oda açıldı  •  " + (" / ".join(self.host.addresses) or "Ağ bağlantısını kontrol et")
+                )
             elif self.kind != "load":
                 self.message("Kapıya bakıp " + keystr(self.cfg["keys"]["use"]) + " ile aç")
             return
@@ -232,6 +278,11 @@ class Game:
             self.prev_heading = heading
         self.prev_car = me["car"]
         if active and self.wait <= 0:
+            if me.get("dead"):
+                for code, value in ((r.KEY_ONE, -1), (r.KEY_TWO, 0), (r.KEY_THREE, 1)):
+                    if r.is_key_pressed(code):
+                        events.append(["respawn", value])
+                return [self.yaw, self.look, [], events]
             delta = r.get_mouse_delta()
             if not r.is_mouse_button_down(1) or not me["hold"]:
                 self.yaw += delta.x * 0.00235 * cfg["sens"]
@@ -249,29 +300,46 @@ class Game:
                 elif r.is_key_pressed(code):
                     if k == "camera" and me["car"]:
                         self.third = not self.third
+                    elif k == "map":
+                        self.map_open = not self.map_open
+                    elif k == "mirror" and me["car"]:
+                        self.scene.wide_mirror = not self.scene.wide_mirror
                     elif k == "guide":
                         self.guide = not self.guide
                     elif k in network.ACTIONS and not (cfg["auto"] and k in ("up", "down")):
                         events.append([k, int(k == "drop" and r.is_key_down(keys["run"]))])
+            gun = bool(me["hold"] and self.w["items"].get(me["hold"], {}).get("slot") in survival.GUNS)
             if r.is_mouse_button_down(0) and me["hold"]:
-                down.append("polish")
+                down.append("fire" if gun else "polish")
             if r.is_mouse_button_released(0):
                 events.append(["release", 0])
             if r.is_mouse_button_pressed(0):
-                events.append(["take", 0])
+                events.append(["shoot" if gun else "take", 0])
             elif r.is_mouse_button_down(0) and not me["hold"] and abs(delta.y) + abs(delta.x) > 0:
-                events.append(["drag", (delta.x - delta.y) * 0.018])
+                events.append(["drag", (delta.y - delta.x) * 0.018])
             if cfg["auto"]:
                 down.append("auto")
+        dragging = me.get("drag") or me.get("drag_car")
+        if dragging and (not active or not r.is_mouse_button_down(0)) and ["release", 0] not in events:
+            events.append(["release", 0])
         self.wait -= 1
         return [self.yaw, self.look, down, events]
 
     def update(self, dt):
+        if self.host and self.mode == "game" and r.is_key_pressed(r.KEY_M):
+            self.go("teleport")
+        elif self.mode == "game" and self.wait <= 0 and r.is_key_pressed(self.cfg["keys"]["use"]):
+            shopper = self.w["people"][self.pid]
+            if devices.counter(self.w, shopper) and not shopper.get("wrench") and not shopper.get("pour"):
+                self.go("shop")
         active = self.mode == "game"
         if not active and not (self.host or self.client):
             return
         me = self.w["people"][self.pid]
         cmd = self.command(me, active)
+        if self.purchase is not None:
+            cmd[3].append(["trade", self.purchase])
+            self.purchase = None
         if self.client:
             self.client.poll(cmd)
             self.w = self.client.view()
@@ -287,6 +355,15 @@ class Game:
             while self.acc >= STEP:
                 tick(self.w, inp)
                 self.acc -= STEP
+        if active and getattr(self, "pop_sound", None):
+            listener = self.w["people"][self.pid]
+            for i, c in self.w["cars"].items():
+                if c.get("pop", 0) > 0 and self.last_pop.get(i) != c["pop_tick"]:
+                    self.last_pop[i] = c["pop_tick"]
+                    d = math.hypot(listener["x"] - c["x"], listener["z"] - c["z"])
+                    if d < 60:
+                        r.set_sound_volume(self.pop_sound, 0.48 / (1 + 0.09 * d))
+                        r.play_sound(self.pop_sound)
         if active and r.is_key_pressed(r.KEY_ESCAPE):
             self.go("pause")
 
@@ -342,6 +419,9 @@ class Game:
             if k == r.KEY_ESCAPE:
                 self.go("keys")
             elif k in CODES and k:
+                if k == r.KEY_M:
+                    self.message("M tuşu oda sahibinin ışınlama menüsüne ayrıldı")
+                    return
                 conflicts = [
                     a
                     for a, b in self.cfg["keys"].items()
@@ -362,8 +442,8 @@ class Game:
                 self.field = k
                 self.field_label = label
                 self.go("bind")
-        if u.button("Sayfa " + str(self.page + 1) + " / 2", 78, 559, 298):
-            self.page = 1 - self.page
+        if u.button("Sayfa " + str(self.page + 1) + " / 3", 78, 559, 298):
+            self.page = (self.page + 1) % 3
         if u.button("Varsayılan tuşlar", 400, 559, 325):
             self.cfg["keys"] = defaults()["keys"]
             storage.settings(self.cfg)
@@ -455,13 +535,20 @@ class Game:
         u = self.ui
         load = self.mode == "load"
         u.title("Kayıtlar" if load else "Kayıt yuvası seç")
-        u.navigation(4)
-        for i in range(1, 4):
+        page = getattr(self, "save_page", 0)
+        base = page * 3
+        u.navigation(
+            5 + sum("Tek oyuncu" in self.saves.get(i, ("", ""))[1] for i in range(base + 1, base + 4))
+            if load
+            else 5
+        )
+        for row in range(1, 4):
+            i = base + row
             info = self.saves.get(i)
             if u.button(
-                f"Yuva 0{i}    " + (info[0] if info else "Boş"),
+                f"Yuva {i:02}    " + (info[0] if info else "Boş"),
                 78,
-                137 + i * 80,
+                137 + row * 80,
                 737,
                 65,
                 info[1] if info else "",
@@ -474,10 +561,118 @@ class Game:
                     self.go("overwrite")
                 else:
                     self.begin(self.mode, i)
+            if (
+                load
+                and info
+                and "Tek oyuncu" in info[1]
+                and u.button("Ağda aç", 833, 137 + row * 80, 274, 65)
+            ):
+                self.begin("load", i)
+                self.copy_to = next(n for n in range(1, len(self.saves) + 2) if n not in self.saves)
+                self.go("resume_lan")
+        pages = max(2, (max(self.saves, default=0) + 2) // 3)
+        if u.button(f"Sayfa {page + 1}/{pages}", 425, 500, 265):
+            self.save_page = (page + 1) % pages
         if u.button("Geri", 78, 500, 270) or r.is_key_pressed(r.KEY_ESCAPE):
             self.go("home")
         if load:
             u.text("Yerel ağ kayıtlarını açınca oda yeniden kurulur.", 80, 455, 21, GRAY)
+
+    def shop_menu(self):
+        p = self.w["people"][self.pid]
+        if not devices.counter(self.w, p) or r.is_key_pressed(r.KEY_ESCAPE):
+            self.go("game")
+            return
+        u = self.ui
+        u.title("Yol marketi")
+        u.text(f"{p.get('cash', devices.START)} TL", 1160, 117, 38, AMBER, 1, 1)
+        u.navigation(len(devices.PRICES) + 2)
+        for i, (slot, cost) in enumerate(devices.PRICES.items()):
+            if u.button(
+                NAMES[slot],
+                80,
+                191 + 56 * i,
+                547,
+                49,
+                f"{cost} TL",
+                active=not p["hold"] and p.get("cash", devices.START) >= cost,
+            ):
+                self.purchase = i
+                self.go("game")
+                return
+        o = self.w["items"].get(p["hold"])
+        u.text("Elindeki eşya", 703, 193, 24, GRAY, 1)
+        u.text(NAMES[o["slot"].split("_")[0]] if o else "Elin boş", 703, 232, 28, AMBER, 1)
+        if u.button("Sat", 703, 291, 444, 52, f"{devices.resale(o)} TL" if o else "", active=bool(o)):
+            self.purchase = -1
+            self.go("game")
+            return
+        u.text("Almak için elini boşalt.", 703, 379, 22, GRAY)
+        u.text("Cihazları ve şalteri Z ile sabitle.", 703, 435, 22)
+        u.text("X ile anahtarı al. E ile önce şalteri,", 703, 467, 22)
+        u.text("sonra çalıştıracağı cihazları seç.", 703, 499, 22)
+        if u.button("Kapat", 80, 607, 279, 49):
+            self.go("game")
+
+    def teleport_menu(self):
+        if not self.host:
+            self.go("game")
+            return
+        u = self.ui
+        people = self.w["people"]
+        roster = tuple((i, id(q), bool(q.get("dead"))) for i, q in people.items())
+        changed = self.menu_roster is not None and roster != self.menu_roster
+        self.menu_roster = roster
+        pid = None
+        if self.transfer:
+            pid, selected = self.transfer
+            if people.get(pid) is not selected or selected.get("dead"):
+                self.transfer = None
+                u.focus = 0
+                self.message("Seçilen oyuncu artık uygun değil")
+        choosing = bool(self.transfer)
+        if r.is_key_pressed(r.KEY_ESCAPE) and choosing:
+            self.go("teleport")
+            return
+        if r.is_key_pressed(r.KEY_M) or r.is_key_pressed(r.KEY_ESCAPE):
+            self.go("game")
+            return
+        u.title("Işınlama")
+        u.text("Kimin yanına?" if choosing else "Kimi ışınlayacaksın?", 80, 182, 27, AMBER, 1)
+        u.text("Oda sahibi", 784, 186, 21, GRAY, 1)
+        if choosing:
+            u.text(selected["name"], 784, 226, 32, AMBER, 1, maxw=400)
+            u.text("Hedef seçince ışınlanır.", 784, 278, 23)
+        else:
+            u.text("Önce oyuncuyu, ardından", 784, 235, 23)
+            u.text("yanına gideceği kişiyi seç.", 784, 267, 23)
+        u.text("Eldeki eşya bulunduğu yerde kalır.", 784, 350, 21, GRAY)
+        u.text("M   Kapat      Esc   Geri", 784, 397, 21, GRAY)
+        rows = [(i, q) for i, q in people.items() if not choosing or i != pid]
+        if not rows or len(people) == 1:
+            u.text("Henüz başka oyuncu yok.", 784, 457, 22, AMBER)
+        u.navigation(len(rows) + 1)
+        for j, (i, q) in enumerate(rows):
+            status = "Ölü" if q.get("dead") else "Sen" if i == "0" else "Araçta" if q["car"] else "Yaya"
+            if u.button(
+                q["name"],
+                80,
+                226 + 51 * j,
+                626,
+                46,
+                status,
+                active=not changed and not q.get("dead") and len(people) > 1,
+            ):
+                if not choosing:
+                    self.transfer = i, q
+                    u.focus = 0
+                else:
+                    self.host.move_player(pid, i)
+                    self.message(selected["name"] + " ışınlandı • Hedef " + q["name"])
+                    self.go("game")
+                return
+        if u.button("Geri" if choosing else "Kapat", 80, 644, 280, 46):
+            self.go("teleport" if choosing else "game")
 
     def pause(self):
         u = self.ui
@@ -499,7 +694,9 @@ class Game:
         if self.host or self.client:
             u.text("Oyun ağda devam ediyor", 569, 218, 29, AMBER, 1)
             if self.host:
-                u.text("IP   " + network.address(), 569, 269, 25)
+                ips = "  /  ".join(self.host.addresses) or "Yerel ağ adresi bulunamadı"
+                u.text("IP   " + ips, 569, 269, 25, maxw=625)
+                u.text("M   Işınlama menüsü", 569, 598, 23, AMBER)
             for j, p in enumerate(self.w["people"].values()):
                 u.text(p["name"], 569, 317 + j * 33, 22)
         if r.is_key_pressed(r.KEY_ESCAPE):
@@ -561,7 +758,9 @@ class Game:
                 self.w, me, self.third, self.cfg, paused=self.mode != "game" and self.w["limit"] == 1
             )
             if self.mode == "game":
-                u.hud(self.w, me, cam, self.scene.origin, self.cfg, self.guide, self.third)
+                if not me.get("dead") and len(self.w["people"]) > 1:
+                    u.player_names(self.w, me, cam, self.scene.origin)
+                u.hud(self.w, me, cam, self.scene.origin, self.cfg, self.guide, self.third, self.map_open)
                 if me["timer"] > 0:
                     u.toast(me["msg"])
             else:
@@ -590,6 +789,12 @@ class Game:
             elif self.mode == "pause":
                 if not was_playing:
                     self.pause()
+            elif self.mode == "shop":
+                if not was_playing:
+                    self.shop_menu()
+            elif self.mode == "teleport":
+                if not was_playing:
+                    self.teleport_menu()
             elif self.mode == "options":
                 self.options()
             elif self.mode in ("keys", "bind"):
@@ -619,8 +824,8 @@ class Game:
             u.toast(self.note)
 
 
-def run():
-    os.chdir(Path(__file__).parent)
+def run(notice="", confirm_update=False):
+    os.chdir(Path(__file__).resolve().parent)
     r.set_trace_log_level(4)
     r.set_config_flags(r.FLAG_WINDOW_RESIZABLE | r.FLAG_MSAA_4X_HINT)
     cfg = read_settings()
@@ -631,6 +836,11 @@ def run():
     r.set_exit_key(0)
     r.set_target_fps(60)
     game = Game()
+    if notice:
+        game.message(notice)
+    r.init_audio_device()
+    if r.is_audio_device_ready():
+        game.pop_sound = r.load_sound("assets/exhaust.wav")
     try:
         while not game.done:
             if r.window_should_close():
@@ -645,11 +855,32 @@ def run():
             r.begin_drawing()
             game.frame(r.get_frame_time())
             r.end_drawing()
+            if confirm_update:
+                from game.updater import confirm_start
+
+                confirm_update = False
+                try:
+                    confirm_start(Path(__file__).resolve().parent)
+                except OSError:
+                    game.message("Yeni sürüm açıldı, ancak sürüm tercihi kaydedilemedi.")
     finally:
         game.shutdown()
+        if r.is_audio_device_ready():
+            r.unload_sound(game.pop_sound)
+            r.close_audio_device()
         game.ui.close()
         r.close_window()
 
 
 if __name__ == "__main__":
-    run()
+    os.chdir(Path(__file__).resolve().parent)
+    if "--after-update" in sys.argv:
+        run(confirm_update=True)
+    elif "--offline" in sys.argv:
+        run()
+    else:
+        from game.updater import launch
+
+        started, notice = launch()
+        if not started:
+            run(notice)

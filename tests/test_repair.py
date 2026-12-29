@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from game import haul, network, storage
-from game.actors import person
+from game.actors import person, skin
 from game.interaction import anchor
 from game.layout import MODELS, ground, rotate, world
 from game.physics import STEP, step_car, vehicle
@@ -239,4 +239,11 @@ class Repair(unittest.TestCase):
             person(False, 0, False, True),
         ]
         self.assertEqual(len({g.v.tobytes() for g in poses}), 5)
-        self.assertTrue(all(set(g.c) == {255} for g in poses))
+        for g in poses:
+            self.assertEqual(set(zip(*[iter(g.c)] * 4)), {(255, 255, 255, 255), (16, 16, 24, 255)})
+
+    def test_plain_player_and_distinct_zombies(self):
+        for first in (False, True):
+            mesh = skin(first)
+            self.assertEqual(set(zip(*[iter(mesh.c)] * 4)), {(255, 255, 255, 230)})
+        self.assertEqual(skin(False, True).c[:4], bytes((130, 149, 114, 230)))

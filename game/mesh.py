@@ -15,7 +15,14 @@ GOLD = 0xFFB83B
 TEAL = 0x236265
 GLASS = 0x82BBC3
 WHITE = 0xFFF7D9
-PAINT = {"truck": 0x29829A, "sedan": 0xD9552D, "wagon": 0x39979B, "van": 0xE5A632, "pickup": 0x819C67}
+PAINT = {
+    "sport": 0xE63918,
+    "truck": 0x29829A,
+    "sedan": 0xD9552D,
+    "wagon": 0x39979B,
+    "van": 0xE5A632,
+    "pickup": 0x819C67,
+}
 
 
 def sub(a, b):

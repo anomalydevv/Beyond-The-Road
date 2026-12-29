@@ -1,4 +1,4 @@
-"""Regression checks for metre-scale alignment in all five vehicle families."""
+"""Regression checks for metre-scale alignment in all vehicle families."""
 
 import unittest
 from math import cos, hypot, isfinite, sin
@@ -126,6 +126,12 @@ class Geometry(unittest.TestCase):
             if m == "pickup":
                 self.assertGreater(tz, MODELS[m][2] / 2 + 0.15)
                 self.assertLess(ty, 0.60)
+            elif m == "sport":
+                # The low deck hinges at the foot of the back glass, below the roof.
+                half = (MODELS[m][2] / 2 - _e) / 2
+                self.assertAlmostEqual(ty, slots["trunk"][1] + half * sin(1.22))
+                self.assertAlmostEqual(tz, _e + half * cos(1.22))
+                self.assertGreater(ty + half * sin(1.22), 1.72)
             else:
                 self.assertGreater(ty, 1.38)
             if m not in HATCH:

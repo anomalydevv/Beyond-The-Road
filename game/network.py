@@ -9,13 +9,23 @@ import select
 import socket
 import time
 
-from .sim import action, dist, player, remove_player
+from .sim import action, dist, player, remove_player, teleport
 from .storage import restore
 
 PORT = 41738
-HELLO = b"DUSTBOUND/LAN/2"
-KEYS = {"gas", "brake", "left", "right", "hand", "run", "duck", "auto", "polish"}
+PROTOCOL = 6
+HELLO = f"DUSTBOUND/LAN/{PROTOCOL}".encode()
+KEYS = {"gas", "brake", "left", "right", "hand", "run", "duck", "auto", "polish", "boost", "fire"}
 ACTIONS = {
+    "weld",
+    "snap",
+    "power",
+    "wrench",
+    "trade",
+    "shoot",
+    "respawn",
+    "ramp",
+    "winch",
     "use",
     "take",
     "enter",
@@ -60,21 +70,31 @@ def number(x):
 def control(w, i, cmd):
     p = w["people"][i]
     yaw, pitch, keys, events = cmd
-    if not isinstance(events, list) or len(events) > 16 or not isinstance(keys, list) or len(keys) > 10:
+    if (
+        not isinstance(events, list)
+        or len(events) > 16
+        or not isinstance(keys, list)
+        or len(keys) > len(KEYS)
+    ):
         raise ValueError("Geçersiz giriş")
     p["a"] = number(yaw)
     p["look"] = max(-1.5, min(1.5, number(pitch)))
     for k, v in events:
         if k in ACTIONS:
-            action(w, p, k, max(-1, min(1, number(v))))
+            action(w, p, k, number(v) if k == "trade" else max(-1, min(1, number(v))))
     return KEYS.intersection(keys)
 
 
-def address():
+def addresses():
     try:
-        return socket.gethostbyname(socket.gethostname())
+        ips = socket.gethostbyname_ex(socket.gethostname())[2]
     except OSError:
-        return "127.0.0.1"
+        return []
+    return list(dict.fromkeys(ip for ip in ips if lan(ip) and not ip.startswith("127.")))
+
+
+def address():
+    return next(iter(addresses()), "127.0.0.1")
 
 
 class Peer:
@@ -130,6 +150,15 @@ class Peer:
 
 def snapshot(w, p):
     local = {k: w[k] for k in ("clock", "tick", "seed", "doors", "limit", "people", "trailers")}
+    local["zombies"] = {i: o for i, o in w.get("zombies", {}).items() if dist(o, p) < 115}
+    local["bodies"] = {
+        i: {
+            **{k: b[k] for k in ("x", "y", "z", "a", "born")},
+            "nodes": [[round(v, 3) for v in node] for node in b["nodes"]] if "prev" in b else b["nodes"],
+        }
+        for i, b in w.get("bodies", {}).items()
+        if dist(b, p) < 65
+    }
     occupied_cars = {q["car"] for q in w["people"].values()}
     local["cars"] = {i: c for i, c in w["cars"].items() if dist(c, p) < 340 or i in occupied_cars}
     local["items"] = {i: o for i, o in w["items"].items() if dist(o, p) < 125}
@@ -140,6 +169,7 @@ class Host:
     def __init__(self, w, title, code, port=PORT):
         self.w = w
         self.title = name(title)
+        self.addresses = addresses()
         self.code = code
         self.peers = []
         self.keys = {}
@@ -156,7 +186,7 @@ class Host:
             raise
 
     def login(self, q, m):
-        if m.get("protocol") != 2:
+        if m.get("protocol") != PROTOCOL:
             return "Oyun sürümleri farklı"
         if not hmac.compare_digest(proof(self.code, q.nonce), str(m.get("proof", ""))):
             return "Oda şifresi yanlış"
@@ -181,7 +211,8 @@ class Host:
                     ).encode(),
                     addr,
                 )
-        except (BlockingIOError, ConnectionResetError):
+        except OSError:
+            # Discovery can be unavailable even while direct TCP connections work.
             pass
         try:
             s, addr = self.server.accept()
@@ -190,8 +221,8 @@ class Host:
             else:
                 q = Peer(s)
                 self.peers.append(q)
-                q.send({"nonce": q.nonce, "protocol": 2})
-        except BlockingIOError:
+                q.send({"nonce": q.nonce, "protocol": PROTOCOL})
+        except (BlockingIOError, ConnectionAbortedError, ConnectionResetError):
             pass
         now = time.monotonic()
         for q in self.peers[:]:
@@ -205,6 +236,8 @@ class Host:
                             raise ConnectionError(reason)
                     else:
                         self.keys[q.pid] = control(self.w, q.pid, m["input"])
+                if q.pid and now - q.last > 0.6:
+                    self.keys.pop(q.pid, None)
                 if q.pid and now >= self.due and not q.pending:
                     q.send({"state": snapshot(self.w, self.w["people"][q.pid])})
                 q.flush()
@@ -216,6 +249,15 @@ class Host:
                 self.peers.remove(q)
         if now >= self.due:
             self.due = now + 0.048
+
+    def move_player(self, source, destination):
+        # Local host UI only. Never expose this operation in ACTIONS.
+        people = self.w["people"]
+        if source not in people or destination not in people:
+            raise ValueError("Oyuncu odadan ayrıldı")
+        teleport(self.w, people[source], people[destination])
+        self.keys.pop(source, None)
+        self.due = 0
 
     def close(self):
         for q in self.peers:
@@ -261,16 +303,16 @@ class Client:
             if "error" in m:
                 raise ConnectionError(str(m["error"])[:60])
             if "nonce" in m:
-                if m.get("protocol") != 2:
+                if m.get("protocol") != PROTOCOL:
                     raise ConnectionError("Oyun sürümleri farklı")
-                q.send({"name": self.nick, "proof": proof(self.code, m["nonce"]), "protocol": 2})
+                q.send({"name": self.nick, "proof": proof(self.code, m["nonce"]), "protocol": PROTOCOL})
             if "id" in m:
                 self.pid = m["id"]
             if "state" in m:
                 new = m["state"]
                 self.tween = {}
                 if self.state:
-                    for group in ("cars", "people", "items", "trailers"):
+                    for group in ("cars", "people", "items", "trailers", "zombies"):
                         for i, o in new[group].items():
                             old = self.state[group].get(i)
                             if old and dist(old, o) < 5:
@@ -290,7 +332,7 @@ class Client:
         if not t:
             return self.state
         v = self.state.copy()
-        for g in ("cars", "people", "items", "trailers"):
+        for g in ("cars", "people", "items", "trailers", "zombies"):
             v[g] = v[g].copy()
         for (g, i), delta in self.tween.items():
             obj = v[g][i].copy()

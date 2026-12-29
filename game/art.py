@@ -106,13 +106,17 @@ def garage():
     return g
 
 
-def desert(index, seed, detail=1):
-    for result in desert_steps(index, seed, detail):
+def horizon(index, seed, column):
+    return desert(index, seed, -1, column)
+
+
+def desert(index, seed, detail=1, column=0):
+    for result in desert_steps(index, seed, detail, column):
         if result is not None:
             return result
 
 
-def desert_steps(index, seed, detail=1):
+def desert_steps(index, seed, detail=1, column=0):
     g = Geo()
     start = index * 256
 
@@ -124,29 +128,38 @@ def desert_steps(index, seed, detail=1):
         g.face(
             [path(z, lo, h), path(z + d, lo, h), path(z + d, hi, h), path(z, hi, h)],
             c,
-            249 if lo == -4.6 else 236 if h > 0 else 248,
+            249 if lo == -4.6 and z < 0 else 236 if h > 0 else 248,
         )
 
-    bands = (-950, -370, -185, -96, -48, -25, -14, -6, -4.6, 4.6, 6, 14, 25, 48, 96, 185, 370, 950)
+    # The road is the central strip. Add a moving window of samples in the open desert.
+    centre = column * 256
+    bands = {-14, -6, -4.6, 4.6, 6, 14}
+    bands.update(range(centre - 2560, centre + 2561, 256))
+    bands.update(range(centre - 512, centre + 513, 64))
+    if detail >= 0:
+        bands.update(range(centre - 256, centre + 257, 8))
+    bands = sorted(u for u in bands if abs(u) >= 4.6 and abs(u - centre) <= 2560)
     sites = ([-178] if index == -1 else []) + [
         stop(n, seed)[2] for n in nearby(start + 128) if start - 28 < stop(n, seed)[2] < start + 284
     ]
-    if sites:
+    if sites and abs(centre) < 512 and detail >= 0:
         bands = sorted(set(bands).union({side * v for side in (-1, 1) for v in range(8, 33, 2)}))
     z = start
     while z < start + 256:
-        step = 2 if z % 8 or any(abs(z - k) <= 32 for k in sites) else 8
+        step = 16 if detail < 0 else 2 if z % 8 or any(abs(z - k) <= 32 for k in sites) else 8
         step = min(step, start + 256 - z)
         yield
         for i, j in pairwise(bands):
-            if i == -4.6:
+            if z >= 0:
+                c = 0xE6B675
+            elif i == -4.6:
                 c = 0x495057
             elif abs(i) == 6 and j == -4.6 or i == 4.6:
                 c = 0xB8A383
             else:
                 c = 0xE6B675
             strip(i, j, z, step, c, -0.025 if i != -4.6 else -0.006)
-        if abs(z) < 24:
+        if z >= -16 or abs(centre) > 2304 or detail < 0:
             z += step
             continue
         for a in (-4.21, 4.1):
@@ -155,6 +168,14 @@ def desert_steps(index, seed, detail=1):
             strip(-0.07, 0.07, z, min(step, 3.8 - z % 8), GOLD, 0.009)
         z += step
 
+    if detail < 0:
+        yield g
+        return
+    if abs(centre) >= 256:
+        landscape.wilderness(g, path, seed, index, column)
+    if abs(centre) > 2304:
+        yield g
+        return
     yield from landscape.roadside(g, path, detail, seed, index, scenery(index, seed))
     for n in nearby(start + 128):
         x, y, z, k = stop(n, seed)

@@ -22,8 +22,12 @@ from .layout import (
 
 def label(obj):
     slot = obj["slot"]
+    if slot in FLUIDS:
+        return f"{NAMES[slot]} • {obj.get('amount', 0):.1f} L"
     if slot == "motor":
-        return "V" + str(obj.get("cylinders", FACTORY[obj["model"]])) + " motor"
+        cylinders = obj.get("cylinders", FACTORY[obj["model"]])
+        prefix = {"truck": "Çekici ", "pickup": "Kamyonet "}.get(obj["model"], "") if cylinders == 8 else ""
+        return prefix + f"V{cylinders} motor"
     if slot == "sandpaper":
         return f"Zımpara • {obj.get('life', 120)}/120"
     return NAMES[part(slot)]
@@ -50,6 +54,42 @@ def anchor(c, s):
     if k == "wheel":
         return x, y + c["travel"][int(s[-1])], z
     return x, y, z
+
+
+def seat_eye(c, seat):
+    sx, sy, sz = SLOTS[c["model"]][seat]
+    return world(c, sx, sy + 0.873 + sx * sin(c["roll"]) - sz * sin(c["pitch"]), sz + 0.096)
+
+
+def cabin_target(c, p):
+    """Sample the leaf across its width and window from the actual eye point."""
+    view = p
+    if p["car"]:
+        x, y, z = seat_eye(c, p["seat"])
+        view = dict(p, x=x, y=y, z=z, height=0, look=p["look"] - 0.054 + c["pitch"])
+    best, choice = 1.0, None
+    for slot in c["parts"]:
+        kind = part(slot)
+        if kind not in ("door", "hood", "trunk"):
+            continue
+        x, y, z = attached(c, slot)
+        samples = [(x, y, z)]
+        if kind == "door":
+            m = c["model"]
+            side = SLOTS[m][slot][0]
+            angle = c["a"] + c["open"].get(slot, 0) * (1.28 if side < 0 else -1.28)
+            span = PROFILE[m][3]
+            samples = [
+                (x - sin(angle) * u * span, y + h, z + cos(angle) * u * span)
+                for u in (-0.36, 0, 0.36)
+                for h in (0, 0.32, 0.59, 0.85)
+            ]
+        for point in samples:
+            along, miss = ray(view, point)
+            score = miss / (0.27 + 0.07 * along) + 0.12 * along
+            if 0.03 < along < 3.6 and score < best:
+                best, choice = score, slot
+    return choice
 
 
 def attached(c, s):
@@ -100,7 +140,7 @@ def sockets(w, p, o):
     """Each entry is car ID, slot, centre, angular miss, distance and rejection reason."""
     k = part(o["slot"])
     for i, c in w["cars"].items():
-        if dist(p, c) > 6.7:
+        if c.get("carrier") or dist(p, c) > 6.7:
             continue
         u, v = rotate(p["x"] - c["x"], p["z"] - c["z"], -c["a"])
         for s in fits(c, o):
@@ -126,7 +166,7 @@ def sockets(w, p, o):
                 reason = "Aracın arkasına geç"
             elif k == "seat" and abs(u) > 0.1 and a * u < -0.06:
                 reason = "Koltuğun olduğu tarafa geç"
-            elif k in ("motor", "battery", "radiator") and c["running"]:
+            elif k in ("motor", "battery", "radiator", *FLUIDS) and c["running"]:
                 reason = "Önce kontağı kapat"
             elif abs(c["speed"]) > 0.55 or c["flip"]:
                 reason = "Aracı durdur ve düzelt"

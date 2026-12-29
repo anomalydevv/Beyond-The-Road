@@ -25,7 +25,7 @@ def saves():
         return {i: (t, s) for i, t, s in con.execute("SELECT slot, stamp, info FROM worlds")}
 
 
-def save(w, slot):
+def save(w, slot, new_only=False):
     snapshot = deepcopy(w)
     # Offline players must not lock seats or held objects on the next session.
     for i in list(snapshot["people"]):
@@ -39,9 +39,11 @@ def save(w, slot):
     data = json.dumps(snapshot, allow_nan=False, separators=(",", ":"))
     info = f"{w['cars']['0']['km']:.1f} km  /  " + ("Tek oyuncu" if w["limit"] == 1 else f"{w['limit']} kişi")
     with closing(db()) as con, con:
+        sql = "INSERT INTO worlds VALUES (?,?,?,?,NULL)"
+        if not new_only:
+            sql += " ON CONFLICT(slot) DO UPDATE SET backup=worlds.data, data=excluded.data, info=excluded.info, stamp=excluded.stamp"
         con.execute(
-            """INSERT INTO worlds VALUES (?,?,?,?,NULL) ON CONFLICT(slot)
-            DO UPDATE SET backup=worlds.data, data=excluded.data, info=excluded.info, stamp=excluded.stamp""",
+            sql,
             (slot, time.strftime("%d.%m.%Y  %H.%M.%S"), info, data),
         )
 
@@ -54,12 +56,14 @@ def load(slot, backup=False):
     w = json.loads(row[int(backup)])
     if not isinstance(w, dict) or w.get("version") != 1 or "0" not in w["cars"] or not 1 <= w["limit"] <= 8:
         raise ValueError("Kayıt sürümü uyumsuz")
-    from .haul import trailer
+    from .haul import trailer, transporter
     from .layout import FACTORY
 
     w.setdefault("trailers", {"1": trailer(w["seed"])})
+    w["trailers"].setdefault("2", transporter(w["seed"]))
     w.setdefault("hinges", {})
     w.setdefault("moving", {})
+    w.setdefault("zombies", {})
     for c in w["cars"].values():
         c.setdefault("hinges", {})
         c.setdefault("rust", {})
@@ -73,7 +77,9 @@ def restore(w, pid, p):
         old = w["resume"].pop("0")
         name = p["name"]
         p.update(old)
-        p.update(name=name, timer=0.0)
+        p.update(name=name, timer=0.0, drag="", drag_car=None)
+        p.pop("pour", None)
+        p.setdefault("total_km", w["cars"]["0"]["km"])
 
     elif p["name"] in w["roster"]:
         p["x"], p["y"], p["z"] = w["roster"][p["name"]]
@@ -87,6 +93,8 @@ def restore(w, pid, p):
                 if not blocked(w, x, z):
                     p.update(x=x, y=ground(x, z, w["seed"]), z=z)
                     break
+    if pid != "0" and p["name"] in w.get("wallets", {}):
+        p["cash"] = w["wallets"].pop(p["name"])
     w["people"][pid] = p
 
 

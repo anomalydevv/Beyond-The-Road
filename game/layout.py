@@ -6,13 +6,34 @@ from random import Random
 
 MODELS = {
     # name, width, length, mass kg, peak torque, gear ratios, final drive, seat count
-    "truck": ("Bozkır 630", 2.48, 7.20, 4510, 620, (4.45, 2.71, 1.68, 1.08, 0.77), 4.38, 8),
+    "truck": ("Bozkır 630", 2.48, 8.04, 4830, 810, (5.1, 3.85, 2.92, 2.22, 1.72, 1.35, 1.08, 0.87), 4.38, 8),
     "sedan": ("Kestrel 78", 1.84, 4.55, 1240, 164, (3.6, 2.1, 1.42, 1, 0.81), 3.85, 4),
     "wagon": ("Sahil 84", 1.86, 4.82, 1420, 186, (3.4, 2.1, 1.4, 1, 0.8), 4.1, 5),
     "pickup": ("Toros X", 1.98, 5.12, 1780, 256, (4.1, 2.4, 1.5, 1, 0.83), 4.3, 2),
+    "sport": ("Sirok GT", 1.96, 4.56, 1390, 495, (3.48, 2.27, 1.66, 1.28, 1.03, 0.84), 3.74, 2),
     "van": ("Atlas 8", 2.1, 5.82, 2110, 264, (4.3, 2.5, 1.58, 1.1, 0.88), 4.5, 8),
 }
 NAMES = {
+    "switch": "Şalter",
+    "jet": "Jet motoru",
+    "rocket": "Roket",
+    "wrench": "İngiliz anahtarı",
+    "spot": "Projektör",
+    "redcan": "Kırmızı sprey",
+    "bluecan": "Mavi sprey",
+    "greencan": "Yeşil sprey",
+    "goldcan": "Sarı sprey",
+    "whitecan": "Beyaz sprey",
+    "blackcan": "Siyah sprey",
+    "race": "Damalı bayrak",
+    "bolt": "Şimşek",
+    "cleaner": "Çıkartma sökücü",
+    "food": "Konserve",
+    "medkit": "Sağlık kiti",
+    "pistol": "Tabanca",
+    "rifle": "Tüfek",
+    "smg": "Tarayıcı",
+    "nitro": "Nitro tüpü",
     "sandpaper": "Zımpara",
     "motor": "Motor",
     "battery": "Akü",
@@ -30,10 +51,21 @@ NAMES = {
     "oil": "Motor yağı",
 }
 ENGINES = {4: (0.76, 0.76), 8: (1.0, 1.0), 12: (1.29, 1.32), 16: (1.58, 1.65)}
-FACTORY = {"truck": 12, "van": 8, "pickup": 8, "sedan": 4, "wagon": 4}
+FACTORY = {"sport": 8, "truck": 8, "van": 8, "pickup": 8, "sedan": 4, "wagon": 4}
 FLUIDS = ("fuel", "coolant", "oil")
 CAPS = {"fuel": 55, "coolant": 7, "oil": 5}
-STOPS = ("Benzinlik", "Tamirhane", "Hurdalık", "Terk edilmiş ev", "Depo", "Dinlenme tesisi")
+MARKETS = (0, 5)
+STOPS = (
+    "Benzinlik",
+    "Tamirhane",
+    "Hurdalık",
+    "Terk edilmiş ev",
+    "Depo",
+    "Dinlenme tesisi",
+    "Yıkık ev",
+    "Terk edilmiş bina",
+    "Saha kliniği",
+)
 
 
 def clamp(v, a, b):
@@ -61,7 +93,7 @@ def road(z, seed):
     d = max(0, abs(z) - 75)
     t = min(1, d / 360)
     blend = t * t * (3 - 2 * t)
-    return (40 * sin(d / 160) + 15 * sin(d / 67 + seed % 30) + 94 * sin(d / 410)) * blend
+    return (34 * sin(d / 175) + 12 * sin(d / 74 + seed % 30) + 88 * sin(d / 410)) * blend
 
 
 def grade(z):
@@ -71,10 +103,10 @@ def grade(z):
 
 
 def terrain(x, z, seed):
-    edge = clamp((abs(x - road(z, seed)) - 6) / 28, 0, 1)
+    edge = clamp((abs(x - road(z, seed)) - 6) / 28, 0, 1) if z < 0 else 1
     if abs(z) < 35 and abs(x) < 32:
         return 0.0
-    return grade(z) + edge * clamp((abs(z) - 35) / 40, 0, 1) * (
+    return grade(z) + edge * clamp(max(abs(z) - 35, abs(x) - 32) / 40, 0, 1) * (
         1.7 * sin(x * 0.075 + z * 0.036) + 1.2 * sin(z * 0.09 - x * 0.045)
     )
 
@@ -89,9 +121,9 @@ def stop(n, seed):
 def ground(x, z, seed):
     raw = terrain(x, z, seed)
     offset = abs(x - road(z, seed))
-    if abs(z + 178) < 18 and offset > 6:
-        centre = road(-178, seed) - 12
-        edge = clamp(max(abs(x - centre) - 4.5, abs(z + 178) - 8, 10 - offset) / 4, 0, 1)
+    if abs(z + 178) < 23 and offset > 6:
+        centre = road(-178, seed) + (-12 if x < road(-178, seed) else 14)
+        edge = clamp(max(abs(x - centre) - 4.5, abs(z + 178) - 16, 10 - offset) / 4, 0, 1)
         raw = raw * edge + terrain(centre, -178, seed) * (1 - edge)
     if abs(z) < 390 or offset <= 6:
         return raw
@@ -109,12 +141,13 @@ def ground(x, z, seed):
 
 def nearby(z):
     i = round(-z / 530)
-    return [n for n in range(i - 2, i + 3) if n]
+    return [n for n in range(i - 2, i + 3) if n > 0]
 
 
 def cabin(model):
     return {
-        "truck": (-1.684, 1.52, 2.94),
+        "truck": (-1.684, 1.52, 3.36),
+        "sport": (-0.963, 1.31, 1.385),
         "sedan": (-0.98, 1.34, 1.53),
         "wagon": (-1.06, 2.34, 1.63),
         "pickup": (-1.15, 0.40, 1.77),
@@ -126,6 +159,7 @@ def cabin(model):
 # These dimensions are also used by the door collision and picking code.
 PROFILE = {
     "truck": (0.38, 0.074, 1.522, 1.278),
+    "sport": (0.652, 0.638, 0.862, 1.681),
     "sedan": (0.49, 0.43, 1.015, 0.98),
     "wagon": (0.52, 0.16, 1.015, 1.06),
     "pickup": (0.39, 0.065, 1.065, 1.24),
@@ -170,12 +204,20 @@ def slots(model):
             if count == 4:
                 x = -0.43 if i == 2 else 0.43
         out["seat_" + str(i)] = (x, 0.43 + (waist - 1.015), z)
+    if model == "sport":
+        out.update(
+            motor=(0, 0.491, -1.545),
+            battery=(0.521, 0.528, -1.306),
+            radiator=(0, 0.413, -2.021),
+            lamp_0=(-0.701, 0.593, -2.197),
+            lamp_1=(0.701, 0.593, -2.197),
+        )
     if model == "truck":
         out.update(
             trunk=(0, 1.215, 1.57),
-            motor=(0, 1.077, -2.647),
-            battery=(0.671, 1.163, -2.417),
-            radiator=(0, 1.071, -3.236),
+            motor=(0, 1.077, -2.98),
+            battery=(0.671, 1.163, -2.79),
+            radiator=(0, 1.071, -3.656),
         )
         for k, (x, y, z) in out.copy().items():
             if part(k) == "wheel":
@@ -254,7 +296,7 @@ def scenery(index, seed):
         if abs(z) < 39:
             continue
         offset = rng.choice((-1, 1)) * rng.uniform(9, 150)
-        if abs(z + 178) < 21 and -24 < offset < 1:
+        if abs(z + 178) < 21 and -25 < offset < 25:
             continue
         if abs(offset) < 32 and any(abs(stop(n, seed)[2] - z) < 16 for n in nearby(z)):
             continue
@@ -286,14 +328,22 @@ def obstacles(w, z):
             x, p, a, s = leaf(k, t)
             yield x, p, s, 0.12, a
     for n in nearby(z):
-        x, _, p, _ = stop(n, w["seed"])
+        x, _, p, kind = stop(n, w["seed"])
         if abs(z - p) < 32:
-            yield x, p + 9, 12, 6, 0
+            if kind in MARKETS:
+                for side in (-1, 1):
+                    yield x + side * 5.9, p + 9, 0.2, 6, 0
+                    yield x + side * 3.55, p + 6, 4.9, 0.2, 0
+                    yield x + side * 4.85, p + 9, 1, 4, 0
+                yield x, p + 11.9, 12, 0.2, 0
+                yield x, p + 10.53, 4.2, 2.1, 0
+            else:
+                yield x, p + 9, 12, 6, 0
             for b in (-1, 1):
                 yield x + 5 * b, p, 0.35, 0.35, 0
     for i in range(round(z / 38) - 1, round(z / 38) + 2):
         p = i * 38
-        if abs(p) > 35:
+        if p < -35:
             yield road(p, w["seed"]) + 7, p, 0.28, 0.28, 0
 
 
@@ -320,7 +370,7 @@ def hinged_pose(c, s):
     if s == "hood":
         return x, y, z, c["open"].get(s, 0) * 1.09
     t = c["open"].get("trunk", 0)
-    tilt = t * ({"pickup": 1.54, "sedan": -1.18}.get(m, -1.72))
+    tilt = t * ({"pickup": 1.54, "sedan": -1.18, "sport": -1.22}.get(m, -1.72))
     if s == "trunk":
         return x, y, z, tilt
     if s == "rear" and m in HATCH and "trunk" in c["parts"]:
@@ -339,7 +389,7 @@ def panel_center(c, s):
     if s == "hood":
         dy, dz = 0, -(h + front) / 2
     elif s == "trunk":
-        if m == "sedan":
+        if m in ("sedan", "sport"):
             dy, dz = 0, (h - end) / 2
         elif m == "pickup":
             dy, dz = 0.25, 0

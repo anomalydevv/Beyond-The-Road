@@ -5,6 +5,7 @@ from math import atan2
 from game.layout import road
 from game.physics import vehicle
 from game.sim import new_world, player, tick
+from game.survival import consume
 
 
 def drive(target=100):
@@ -15,8 +16,15 @@ def drive(target=100):
     c.update(running=True, fuel=55, gear=1)
     cmds = {"0": set()}
     worst = 0
+    meals = 0
     for i in range(int(target * 7500)):
         k = cmds["0"]
+        # Feed the simulated driver from the generated provisions. The run
+        # measures vehicle stability without simulating stops to collect food.
+        if p["food"] < 40:
+            p["hold"] = next(key for key, o in w["items"].items() if o["slot"] == "food")
+            consume(w, p, w["items"][p["hold"]])
+            meals += 1
         if not i % 3:
             k.clear()
             k.add("auto")
@@ -41,6 +49,8 @@ def drive(target=100):
                 i + 1,
                 "max lane error:",
                 round(worst, 2),
+                "meals:",
+                meals,
                 "stops:",
                 len(w["visited"]),
             )

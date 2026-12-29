@@ -1,56 +1,199 @@
-"""Rigid Blender segments with procedural poses cached by the scene."""
+"""Shared Blender and runtime poses. Local +Y points up, forward is -Z."""
 
 import json
-from math import cos, pi, sin
+from array import array
+from math import cos, hypot, pi, sin
 from pathlib import Path
 
-from .mesh import Geo
+from .mesh import Geo, color, sub, unit
 
 SEGMENTS = json.loads((Path(__file__).resolve().parents[1] / "assets" / "mannequin.json").read_text("utf8"))
+IDENTITY = (0, 0, 0, 1)
+
+
+def mix(a, b, t):
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def bone(name, start, end, length, thickness=1):
+    delta = sub(start, end)
+    x, y, z = unit(delta)
+    rotation = unit((z, 0, -x, 1 + y)) if y > -0.99999 else (1, 0, 0, 0)
+    # Keep rounded caps inside the wrist even at full extension.
+    cap = 0.082 if name == "arm" else 0.108
+    scale = (hypot(*delta) + 1.65 * cap * thickness) / (length + 2 * cap)
+    return name, mix(start, end, 0.5), rotation, (thickness, scale, thickness)
+
+
+def pose(
+    sit=0,
+    phase=0,
+    carry=0,
+    duck=0,
+    first=False,
+    target=None,
+    grip=0,
+    spread=0,
+    gait=1,
+    breath=0,
+    hand_side=0,
+    wheel=None,
+    weapon=None,
+):
+    stride = sin(pi * phase / 6) * gait * (1 - sit)
+    duck *= 1 - sit
+    sway = 0.031 * stride
+    hip = 0.48 + 0.025 * stride**2 - 0.18 * duck + 0.09 * sit
+    lean = -0.46 * duck - 0.09 * carry - 0.08 * sit
+    tilt = (sin(lean / 2), 0, 0, cos(lean / 2))
+    height = 1 - 0.31 * duck - 0.27 * sit + 0.006 * breath
+
+    def spine(h):
+        return sway, hip + h * height * cos(lean), h * height * sin(lean)
+
+    if not first:
+        head = spine(0.94)
+        size = 1 - 0.21 * sit - 0.12 * duck
+        yield "head", head, IDENTITY, (size,) * 3
+        for side in (-1, 1):
+            eye = (sway + side * 0.111 * size, head[1] - 0.018, head[2] - 0.301 * size)
+            yield "eye", eye, IDENTITY, (size,) * 3
+        yield "body", spine(0.31), tilt, (1 - 0.16 * sit, height, 1 - 0.1 * sit)
+
+    for side in (-1, 1):
+        x = side * 0.165
+        swing = side * stride
+        lift = max(0, side * cos(pi * phase / 6)) * abs(gait) * (1 - sit)
+        ankle = (x, 0.105 + 0.105 * lift + 0.19 * sit, -0.245 * swing - 0.26 * sit)
+        thigh = (x + sway, hip + 0.04, 0)
+        knee = mix(thigh, ankle, 0.5)
+        knee = (x, knee[1] + 0.12 * sit, knee[2] - 0.012 - 0.12 * duck - 0.15 * sit - 0.09 * lift)
+        yield bone("leg", thigh, knee, 0.21)
+        yield bone("leg", knee, ankle, 0.21)
+        yield "foot", (x, ankle[1], ankle[2] - 0.042), IDENTITY, (1, 1, 1)
+
+        sx, sy, sz = spine(0.61)
+        shoulder = (sx + side * (0.248 - 0.05 * sit), sy, sz)
+        wrist = (
+            side * 0.413,
+            sy - 0.63 + 0.12 * swing**2,
+            sz + 0.32 * swing - 0.055,
+        )
+        resting = (side * 0.164, 0.69, -0.29)
+        if wheel:
+            depth, angle = wheel
+            dy = side * 0.173 * sin(angle)
+            resting = (side * 0.173 * cos(angle), 0.894 + dy * cos(0.316), depth - dy * sin(0.316))
+        wrist = mix(wrist, resting, sit)
+        wrist = mix(wrist, (side * 0.96, sy + 0.026, 0), spread)
+        weight = 0
+        if weapon and target:
+            slot, angle = weapon
+            h, d = (-0.086, 0.035) if side > 0 else ((-0.085, 0.008) if slot == "pistol" else (-0.068, -0.3))
+            wrist = mix(
+                wrist,
+                (
+                    target[0] + side * 0.033,
+                    target[1] + h * cos(angle) - d * sin(angle),
+                    target[2] + h * sin(angle) + d * cos(angle),
+                ),
+                carry,
+            )
+            weight = carry
+        elif carry:
+            goal = target or (0, 1.05, -0.78)
+            weight = carry
+            wrist = mix(wrist, (goal[0] + side * 0.115, goal[1] - 0.055, goal[2] + 0.07), weight)
+        elif target and side == (hand_side or (-1 if target[0] < 0 else 1)):
+            weight = grip
+            wrist = mix(wrist, target, weight)
+        mid = mix(shoulder, wrist, 0.5)
+        bend = (1 - spread) * (0.045 + 0.11 * sit + 0.13 * weight)
+        elbow = (mid[0] + side * bend * 0.36, mid[1] - bend, mid[2] + 0.066 * (1 - spread))
+        thin = max(0.57, min(1, (0.74 / max(0.1, hypot(*sub(wrist, shoulder)))) ** 0.38))
+        yield bone("arm", shoulder, elbow, 0.34, thin)
+        fore = bone("arm", elbow, wrist, 0.34, thin)
+        yield fore
+        yield "hand", wrist, fore[2], (1, 1, 1)
+        thumb = (wrist[0] - side * 0.074, wrist[1] - 0.046 + weight * 0.077, wrist[2] - 0.065)
+        yield "thumb", thumb, IDENTITY, (1, 1, 1)
+
+
+def axes(q):
+    x, y, z, w = q
+    return (
+        (1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
+        (2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)),
+        (2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)),
+    )
+
+
+def palette(parts):
+    # Three rows of each transformation, relative to Blender's T pose.
+    rows = []
+    for (_, rest, q0, s0), (_, pos, q, s) in zip(pose(spread=1, gait=0), parts, strict=True):
+        ref = axes(q0)
+        for r, b in zip(axes(q), pos):
+            u, v, w = (x * a / d for x, a, d in zip(r, s, s0))
+            x, y, z = (u * i + v * j + w * k for i, j, k in ref)
+            rows.append((x, y, z, b - x * rest[0] - y * rest[1] - z * rest[2]))
+    return rows
+
+
+def surface(first):
+    points, normals, indices, weights = SEGMENTS["skin"]
+    if first:
+        indices = [
+            i
+            for tri in zip(*[iter(indices)] * 3)
+            if all(points[k][1] < 0.62 or abs(points[k][0]) > 0.33 and points[k][1] < 1.215 for k in tri)
+            for i in tri
+        ]
+    return points, normals, indices, weights
+
+
+def skin(first, enemy=False):
+    points, normals, indices, weights = surface(first)
+    g = Geo()
+    g.uv = array("f")
+    for k in indices:
+        g.v.extend(points[k])
+        g.n.extend(normals[k])
+        i, j, t = weights[k]
+        g.uv.extend((i * 32 + j, t))
+    g.c.extend(bytes(color(0x829572 if enemy else 0xFFFFFF, 230)) * len(indices))
+    return g
+
+
+def segment(name):
+    points, normals, indices = SEGMENTS[name]
+    g = Geo()
+    for k in indices:
+        g.v.extend(points[k])
+        g.n.extend(normals[k])
+    g.c.extend(bytes(color(0x101018, 231)) * len(indices))
+    return g
 
 
 def person(seated, phase=0, carry=False, duck=False, first=False):
+    parts = list(pose(seated, phase, carry, duck, gait=float(bool(phase))))
+    rows = palette(parts)
+    points, normals, indices, weights = surface(first)
     g = Geo()
-
-    def place(name, x, y, z, a=0):
-        points, faces = SEGMENTS[name]
-        c, s = cos(a), sin(a)
-        verts = [(x + u, y + v * c - j * s, z + v * s + j * c) for u, v, j in points]
-        for f in faces:
-            g.face([verts[i] for i in f], 0xFFFFFF)
-
-    def limb(name, x, y, z, length, angle):
-        dy, dz = -length * cos(angle), -length * sin(angle)
-        place(name, x, y + dy * 0.5, z + dz * 0.5, angle)
-        return y + dy, z + dz
-
-    wave = sin(pi * phase / 6) if not seated else 0
-    hip = 0.69 if seated else 0.59 if duck else 0.91 - 0.031 * wave**2
-    lean = -0.137 if duck else -0.033 if seated else 0.0
+    verts = []
+    ns = []
+    for (x, y, z), (a, b, c), (i, j, t) in zip(points, normals, weights):
+        transform = [mix(rows[i * 3 + k], rows[j * 3 + k], t) for k in range(3)]
+        verts.append(tuple(x * u + y * v + z * w + d for u, v, w, d in transform))
+        ns.append(unit(tuple(a * u + b * v + c * w for u, v, w, d in transform)))
+    for k in indices:
+        g.v.extend(verts[k])
+        g.n.extend(ns[k])
+    g.c.extend(bytes(color(0xFFFFFF)) * len(indices))
     if not first:
-        place("head", 0, hip + 0.651, lean)
-        place("neck", 0, hip + 0.507, lean)
-    if not first or not duck:
-        place("chest", 0, hip + 0.264, lean * 0.6, -0.24 if duck else 0.0)
-    place("pelvis", 0, hip, 0)
-    for side in (-1, 1):
-        x = 0.096 * side
-        y, z = limb("thigh", x, hip, 0, 0.411, 1.426 if seated else 1.093 if duck else side * wave * 0.461)
-        y, z = limb(
-            "leg", x, y, z, 0.406, -0.12 if seated else -0.608 if duck else min(0, side * wave) * 0.436
-        )
-        place("foot", x, y - 0.023, z - 0.05)
-        if first and (seated or duck):
-            continue
-        x = side * (0.182 if seated else 0.239)
-        reaching = carry or seated
-        y, z = limb("upper", x, hip + 0.418, lean, 0.296, 0.534 if reaching else -0.378 * wave * side)
-        y, z = limb("fore", x, y, z, 0.268, 1.78 if reaching else 0.144 - 0.29 * wave * side)
-        place(
-            "hand",
-            x,
-            y - (0 if reaching else 0.062),
-            z - (0.045 if reaching else 0.012),
-            1.57 if reaching else 0.0,
-        )
+        eye = segment("eye")
+        for _, pos, _, scale in parts[1:3]:
+            g.v.extend(v * scale[i % 3] + pos[i % 3] for i, v in enumerate(eye.v))
+            g.n.extend(eye.n)
+            g.c.extend(bytes(color(0x101018)) * (len(eye.v) // 3))
     return g

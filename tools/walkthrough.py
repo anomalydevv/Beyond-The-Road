@@ -4,7 +4,7 @@ from collections import deque
 from math import atan2, hypot
 
 from game.interaction import anchor
-from game.layout import SLOTS, dist
+from game.layout import FLUIDS, SLOTS, dist
 from game.sim import action, aim, blocked, new_world, player, tick
 
 
@@ -112,6 +112,14 @@ def walk(seed, limit):
         go(2.5 if tx >= 0 else -2.5, round(tz * 2) / 2)
         face(tx, ty, tz)
         action(w, p, "use")
+        if o["slot"] in FLUIDS:
+            for _ in range(500):
+                if not p.get("pour"):
+                    break
+                advance([])
+            assert not p.get("pour")
+            if p["hold"]:
+                action(w, p, "drop")
         if p["hold"]:
             raise AssertionError((p, o))
     assert set(car["parts"]) == set(SLOTS[car["model"]])

@@ -6,7 +6,9 @@ from unittest.mock import patch
 
 import pyray as r
 
-from game import storage
+from game import network, storage
+from game.layout import stop
+from game.physics import vehicle
 from main import Game
 
 
@@ -36,6 +38,15 @@ def run():
         press(r.KEY_ENTER)
         advance(10)
         assert g.mode == "game", g.mode
+        before = set(g.w["cars"])
+        press(r.KEY_K)
+        assert g.mode == "game" and set(g.w["cars"]) == before
+        press(r.KEY_TAB)
+        assert g.map_open and not g.guide
+        press(r.KEY_TAB)
+        press(r.KEY_P)
+        assert not g.map_open and g.guide
+        press(r.KEY_P)
         press(r.KEY_E)
         advance(40)
         for _ in range(90):
@@ -55,8 +66,12 @@ def run():
         press(r.KEY_ENTER)
         press(r.KEY_W)
         assert g.mode == "bind" and g.cfg["keys"]["use"] == r.KEY_E
-        press(r.KEY_K)
-        assert storage.settings()["keys"]["use"] == r.KEY_K
+        press(r.KEY_M)
+        assert g.mode == "bind"
+        press(r.KEY_J)
+        assert g.mode == "bind"
+        press(r.KEY_O)
+        assert storage.settings()["keys"]["use"] == r.KEY_O
         press(r.KEY_ESCAPE)
         press(r.KEY_ESCAPE)
         assert g.mode == "pause", g.mode
@@ -101,6 +116,72 @@ def run():
         press(r.KEY_ENTER)
         advance(10)
         assert g.host and g.host.w["limit"] == 5 and g.mode == "game"
+        g.end()
+        g.go("load")
+        g.ui.focus = 1
+        press(r.KEY_ENTER)
+        assert g.mode == "resume_lan" and g.copy_to == 3
+        g.ui.focus = 3
+        press(r.KEY_ENTER)
+        advance(10)
+        assert g.host and g.slot == 3 and storage.load(1)["limit"] == 1
+        client = network.Client("127.0.0.1", "Test misafir", "")
+        try:
+            for _ in range(50):
+                press()
+                client.poll([0, 0, [], []])
+                if client.state:
+                    break
+            assert client.state and len(client.state["people"]) == 2
+            guest = g.w["people"][client.pid]
+            x, y, z, _ = stop(1, g.w["seed"])
+            guest.update(x=x, z=z + 8.1, y=y)
+            client.poll([0, 0, [], [["trade", 0]]])
+            for _ in range(24):
+                press()
+                client.poll([0, 0, [], []])
+                if client.state["people"][client.pid]["hold"]:
+                    break
+            assert client.state["people"][client.pid]["cash"] == 760
+            assert client.state["items"][guest["hold"]]["slot"] == "switch"
+            client.poll([0, 0, [], [["trade", -1]]])
+            for _ in range(24):
+                press()
+                client.poll([0, 0, [], []])
+                if not guest["hold"]:
+                    break
+            assert guest["cash"] == 780
+            guest.update(x=0.0, z=-43.0, y=0.0)
+            press(r.KEY_M)
+            assert g.mode == "teleport"
+            g.ui.focus = 1
+            press(r.KEY_ENTER)
+            assert g.transfer[1] is guest
+            press(r.KEY_ENTER)
+            assert g.mode == "game" and network.dist(guest, g.w["people"]["0"]) < 4
+            before = set(g.w["cars"])
+            press(r.KEY_K)
+            assert g.mode == "game" and set(g.w["cars"]) == before
+            key = "qa-sport"
+            car = g.w["cars"][key] = vehicle("sport", 0, 0, -49, True)
+            g.w["people"]["0"].update(car=key, seat="seat_0")
+            guest.update(car=key, seat="seat_1")
+            advance(4)
+            press(r.KEY_J)
+            assert g.scene.wide_mirror
+            press(r.KEY_J)
+            assert not g.scene.wide_mirror
+            for down in (["hand"], []):
+                for _ in range(58):
+                    client.poll([0, 0, down, []])
+                    press()
+                    remote = client.state["cars"].get(key, {})
+                    if remote.get("handbrake") is bool(down):
+                        break
+                assert car.get("handbrake") is bool(down)
+                assert remote.get("handbrake") is bool(down)
+        finally:
+            client.close()
         print("Window QA passed at", r.get_screen_width(), r.get_screen_height())
     finally:
         g.shutdown()
