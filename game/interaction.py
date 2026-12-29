@@ -1,0 +1,199 @@
+"""Shared socket selection for the authoritative simulation, outline and prompts."""
+
+from math import cos, hypot, sin, sqrt
+
+from .layout import (
+    FACTORY,
+    FLUIDS,
+    MODELS,
+    NAMES,
+    PROFILE,
+    SLOTS,
+    clamp,
+    dist,
+    hit,
+    obstacles,
+    panel_center,
+    part,
+    rotate,
+    world,
+)
+
+
+def label(obj):
+    slot = obj["slot"]
+    if slot == "motor":
+        return "V" + str(obj.get("cylinders", FACTORY[obj["model"]])) + " motor"
+    if slot == "sandpaper":
+        return f"Zımpara • {obj.get('life', 120)}/120"
+    return NAMES[part(slot)]
+
+
+def anchor(c, s):
+    m = c["model"]
+    k = part(s)
+    if k == "fuel":
+        w, l = MODELS[m][1:3]
+        return (w / 2, 0.785, l / 2 - 0.414) if m != "truck" else (1.291, 0.917, 1.04)
+    if k in ("oil", "coolant"):
+        x, y, z = SLOTS[m]["motor" if k == "oil" else "radiator"]
+        return (x if k == "oil" else -0.232, y + 0.284, z + (0.242 if k == "oil" else 0))
+    if k in ("glass", "rear", "hood", "trunk"):
+        return panel_center(c, s)
+    x, y, z = SLOTS[m][s]
+    if k == "door":
+        span = PROFILE[m][3]
+        a = c["open"].get(s, 0) * (1.28 if x < 0 else -1.28)
+        return x - sin(a) * span * 0.5, (y + PROFILE[m][2]) * 0.5, z + cos(a) * span * 0.5
+    if k == "seat":
+        return x, y + 0.36, z
+    if k == "wheel":
+        return x, y + c["travel"][int(s[-1])], z
+    return x, y, z
+
+
+def attached(c, s):
+    """Follow body pitch and roll on banks, matching the mesh matrix."""
+    x, y, z = anchor(c, s)
+    x, y = rotate(x, y, c["roll"])
+    y, z = rotate(y, z, c["pitch"])
+    return world(c, x, y, z)
+
+
+def fits(c, o):
+    s = o["slot"]
+    k = part(s)
+    if k in FLUIDS:
+        return [k]
+    if k in ("hood", "trunk", "glass", "rear", "door") and c["model"] != o["model"]:
+        return []
+    if k == "wheel" and (c["model"] == "truck") != (o["model"] == "truck"):
+        return []
+    if k in ("wheel", "lamp", "seat"):
+        return [u for u in SLOTS[c["model"]] if part(u) == k and u not in c["parts"]]
+    if s in SLOTS[c["model"]] and s not in c["parts"]:
+        return [s]
+    return []
+
+
+def ray(p, pos):
+    dx, dy, dz = pos[0] - p["x"], pos[1] - p["y"] - p["height"], pos[2] - p["z"]
+    a, l = p["a"], p["look"]
+    along = (dx * sin(a) - dz * cos(a)) * cos(l) + dy * sin(l)
+    return along, sqrt(max(0, dx * dx + dy * dy + dz * dz - along**2))
+
+
+def through_wall(w, p, pos):
+    x, _y, z = pos
+    u = x - p["x"]
+    v = z - p["z"]
+    n = max(1, int(hypot(u, v) * 12))
+    for box in obstacles(w, p["z"]):
+        if box[2] < 3 and box[3] > 0.56:
+            continue
+        if any(hit(p["x"] + u * i / n, p["z"] + v * i / n, box, 0) for i in range(1, n)):
+            return True
+    return False
+
+
+def sockets(w, p, o):
+    """Each entry is car ID, slot, centre, angular miss, distance and rejection reason."""
+    k = part(o["slot"])
+    for i, c in w["cars"].items():
+        if dist(p, c) > 6.7:
+            continue
+        u, v = rotate(p["x"] - c["x"], p["z"] - c["z"], -c["a"])
+        for s in fits(c, o):
+            a, _b, _j = anchor(c, s)
+            pos = attached(c, s)
+            along, miss = ray(p, pos)
+            if along < 0.1 or along > 5.2:
+                continue
+            reason = ""
+            if (
+                k in ("motor", "radiator", "battery", "coolant", "oil")
+                and "hood" in c["parts"]
+                and c["open"].get("hood", 0) < 0.57
+            ):
+                reason = "Önce kaputu aç"
+            elif k in ("door", "wheel", "fuel") and u * a < 0.03:
+                reason = "Aracın diğer tarafına geç"
+            elif (
+                k in ("lamp", "hood", "glass", "motor", "radiator", "battery", "coolant", "oil") and v > 0.15
+            ):
+                reason = "Aracın önüne geç"
+            elif k in ("trunk", "rear") and v < 0:
+                reason = "Aracın arkasına geç"
+            elif k == "seat" and abs(u) > 0.1 and a * u < -0.06:
+                reason = "Koltuğun olduğu tarafa geç"
+            elif k in ("motor", "battery", "radiator") and c["running"]:
+                reason = "Önce kontağı kapat"
+            elif abs(c["speed"]) > 0.55 or c["flip"]:
+                reason = "Aracı durdur ve düzelt"
+            elif along > 3.42:
+                reason = "Yuvaya yaklaş"
+            elif miss < 0.59 and through_wall(w, p, pos):
+                reason = "Yuva engelin arkasında"
+            radius = {
+                "hood": 0.385,
+                "trunk": 0.294,
+                "glass": 0.319,
+                "rear": 0.29,
+                "seat": 0.256,
+                "door": 0.296,
+                "wheel": 0.236,
+                "motor": 0.243,
+                "radiator": 0.202,
+            }.get(k, 0.158)
+            yield i, s, pos, miss / (radius + along * 0.018), along, reason
+
+
+def selection(w, p, o):
+    choices = list(sockets(w, p, o))
+    if not choices:
+        return None
+    return min(choices, key=lambda q: (q[3] > 1, bool(q[5]), q[3] + q[4] * 0.024))
+
+
+def sand_target(w, p, target):
+    if target:
+        kind, i, s = target
+        if kind == "item" and part(s) in ("hood", "door", "motor", "trunk"):
+            return kind, i, s
+        if kind == "car" and (part(s) in ("hood", "door", "motor", "trunk")):
+            return kind, i, s
+    for i, c in w["cars"].items():
+        if dist(c, p) > 5.2:
+            continue
+        x, z = rotate(p["x"] - c["x"], p["z"] - c["z"], -c["a"])
+        dx, dz = rotate(sin(p["a"]), -cos(p["a"]), -c["a"])
+        for j in range(1, 33):
+            t = 0.1 * j
+            height = p["y"] + p["height"] + t * sin(p["look"]) - c["y"]
+            if (
+                0.29 < height < PROFILE[c["model"]][2] + 0.07
+                and abs(x + dx * t * cos(p["look"])) < MODELS[c["model"]][1] * 0.5
+                and abs(z + dz * t * cos(p["look"])) < MODELS[c["model"]][2] * 0.5
+            ):
+                if not through_wall(w, p, (p["x"] + t * sin(p["a"]), height, p["z"] - t * cos(p["a"]))):
+                    return "car", i, "body"
+                break
+    return None
+
+
+def hinge(now, goal, velocity, dt, large=False):
+    # Spring damper for automatic opening. A released handle coasts to a stop.
+    if goal is None:
+        velocity *= max(0.0, 1.0 - dt * 5.9)
+    else:
+        omega = 5.35 if large else 13.8
+        velocity += dt * (omega**2 * (goal - now) - 1.73 * omega * velocity)
+    value = now + velocity * dt
+    if value <= 0 or value >= 1:
+        value = clamp(value, 0.0, 1.0)
+        velocity *= -0.115
+    if goal is not None and abs(value - goal) < 0.007 and abs(velocity) < 0.085:
+        return goal, 0.0
+    if goal is None and abs(velocity) < 0.019:
+        return value, 0.0
+    return value, velocity

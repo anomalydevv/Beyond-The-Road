@@ -1,87 +1,655 @@
-"""Beyond The Road — launcher.
+"""Dustbound / oyun giriş noktası."""
 
-Akış: günlük oturumu başlat -> güncelleme -> (gerekirse yeniden başlat) -> oyun iskeleti
--> günlük oturumunu kapat. Güncelleme raylib import edilmeden çalışır; hata oyunu bloklamaz.
-"""
-
-from __future__ import annotations
-
-import subprocess
-import sys
+import json
+import math
+import os
+import random
+import sqlite3
+import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+import pyray as r
 
-from AnomalyEngine import __version__  # noqa: E402
-from AnomalyEngine.config import UpdateConfig  # noqa: E402
-from AnomalyEngine.logging_manager import LogManager  # noqa: E402
-from AnomalyEngine.settings import Settings  # noqa: E402
-from AnomalyEngine.update.github_client import GitHubClient  # noqa: E402
-from AnomalyEngine.update.installer import PackageInstaller  # noqa: E402
-from AnomalyEngine.update.models import UpdateStatus  # noqa: E402
-from AnomalyEngine.update.updater import Updater  # noqa: E402
-from AnomalyEngine.update.version_store import VersionStore  # noqa: E402
+from game import art, network, storage
+from game.render import Scene, col
+from game.sim import STEP, new_world, player, tick
+from game.ui import (
+    AMBER,
+    CODES,
+    GRAY,
+    INK,
+    KEYS,
+    LABELS,
+    PROFILE,
+    UI,
+    defaults,
+    keystr,
+)
 
-
-def _run_update(log: LogManager) -> bool:
-    config = UpdateConfig.default(ROOT)
-    updater = Updater(
-        config=config,
-        client=GitHubClient(config),
-        store=VersionStore(config.version_file),
-        installer=PackageInstaller(config),
-    )
-    result = updater.run()
-    log.info("guncelleme durumu: %s (%s)", result.status.value, result.message)
-    if result.status is UpdateStatus.UPDATED and result.restart_required:
-        log.info("yeniden baslatilacak (yeni surum)")
-        print("[updater] güncellendi. Yeniden başlatılıyor...")
-        return True
-    return False
+RES = [(960, 540), (1280, 720), (1920, 1080)]
+ERRORS = (OSError, sqlite3.Error, ValueError, KeyError, TypeError, IndexError, OverflowError, RecursionError)
 
 
-def main(argv) -> int:
-    log = LogManager.get()
-    log.session_start(__version__, argv)
-
-    exit_code = 1
+def read_settings():
+    d = defaults()
     try:
-        settings = Settings.load(ROOT)
-        selftest = "--selftest" in argv
-        skip_update = (
-            selftest
-            or not settings.auto_update
-            or "--skip-update" in argv
-            or "--no-update" in argv
+        saved = storage.settings()
+        if not isinstance(saved, dict):
+            return d
+        for k in d:
+            value = saved.get(k)
+            if type(value) != type(d[k]):
+                continue
+            if k == "keys":
+                if set(value) == set(KEYS) and all(i in CODES and i not in (0, 256) for i in value.values()):
+                    d[k] = value
+            elif (
+                isinstance(value, bool)
+                or (k in ("res", "detail") and value in range(3))
+                or (k == "fov" and 50 <= value <= 96)
+                or (k == "sens" and 0.25 <= value <= 3)
+            ):
+                d[k] = value
+    except (OSError, ValueError, TypeError) as exc:
+        print("Ayarlar okunamadı:", exc)
+    return d
+
+
+class Game:
+    def __init__(self):
+        self.cfg = read_settings()
+        self.ui = UI()
+        self.scene = None
+        self.w = None
+        self.host = None
+        self.client = None
+        self.finder = None
+        self.rooms = {}
+        self.mode = "home"
+        self.pid = "0"
+        self.done = False
+        self.note = ""
+        self.expiry = 0
+        self.slot = 1
+        self.saves = {}
+        self.pending = None
+        self.page = 0
+        self.field = ""
+        self.values = {
+            "name": "Sürücü" + str(random.randint(10, 99)),
+            "room": "Çöl ekibi",
+            "code": "",
+            "ip": "",
+        }
+        self.limit = 4
+        self.guide = True
+        self.third = False
+        self.yaw = 0.0
+        self.look = 0.0
+        self.prev_heading = 0.0
+        self.prev_car = ""
+        self.acc = 0
+        self.wait = 0
+        self.sync_saves()
+        if not self.saves:
+            self.ui.focus = 1
+
+    def message(self, s):
+        self.note = str(s)
+        self.expiry = time.monotonic() + 3.7
+
+    def sync_saves(self):
+        try:
+            self.saves = storage.saves()
+        except ERRORS:
+            self.message("Kayıt klasörüne erişilemiyor")
+
+    def go(self, mode):
+        self.mode = mode
+        self.ui.focus = 0
+        if mode == "game":
+            r.disable_cursor()
+            self.wait = 2
+        else:
+            r.enable_cursor()
+
+    def shutdown(self):
+        for obj in (self.host, self.client, self.finder):
+            if obj:
+                obj.close()
+        self.host = self.client = self.finder = None
+        self.w = None
+        self.pid = "0"
+        self.values["code"] = ""
+        if self.scene:
+            self.scene.clear()
+            self.scene = None
+
+    def end(self, quit_game=False):
+        self.shutdown()
+        self.sync_saves()
+        self.go("home")
+        self.done = quit_game
+
+    def begin(self, kind, slot=1, backup=False):
+        self.kind = kind
+        self.slot = slot
+        self.backup = backup
+        self.stage = 0
+        self.acc = 0
+        self.prev_car = ""
+        self.third = False
+        self.guide = True
+        if kind == "load" and "kişi" in self.saves.get(slot, ("", ""))[1]:
+            self.go("resume_lan")
+        else:
+            self.go("loading")
+
+    def resume_lan(self):
+        u = self.ui
+        u.title("Yerel ağ kaydını aç")
+        u.text("Oda şifresi kaydedilmez. İstersen bu oturuma yeni bir şifre koyabilirsin.", 80, 184, 23)
+        u.navigation(4)
+        if u.button("Oda adı", 80, 243, 505, 54, self.values["room"]):
+            self.edit("room", "Oda adı", "resume_lan")
+        if u.button("Oda şifresi", 80, 313, 505, 54, "•" * len(self.values["code"]) or "Yok"):
+            self.edit("code", "Oda şifresi", "resume_lan")
+        if u.button("Odayı aç", 80, 416):
+            self.go("loading")
+        if u.button("Geri", 80, 478) or r.is_key_pressed(r.KEY_ESCAPE):
+            self.go("load")
+
+    def loading(self):
+        labels = [
+            "Dünya hazırlanıyor",
+            "Servis salonu kuruluyor",
+            "Araç parçaları hazırlanıyor",
+            "Yol oluşturuluyor",
+            "Oturum açılıyor",
+        ]
+        self.ui.progress(
+            "Sunucu bekleniyor" if self.kind == "join" and not self.w else labels[self.stage], self.stage / 4
         )
-        if not settings.auto_update and not selftest:
-            log.info("auto_update kapali (settings.json); guncelleme atlandi")
-        restart = False
-        if not skip_update:
+        if self.stage == 0:
+            if self.kind == "join":
+                if not self.client:
+                    self.client = network.Client(self.values["ip"], self.values["name"], self.values["code"])
+                self.client.poll()
+                if not self.client.state:
+                    return
+                self.pid = self.client.pid
+                self.w = self.client.state
+            else:
+                if self.kind == "load":
+                    self.w = storage.load(self.slot, self.backup)
+                else:
+                    self.w = new_world(random.randrange(1, 1000000), self.limit if self.kind == "host" else 1)
+                storage.restore(self.w, "0", player(self.values["name"]))
+                if self.w["limit"] > 1:
+                    self.host = network.Host(self.w, self.values["room"], self.values["code"])
+            self.scene = Scene()
+        elif self.stage == 1:
+            self.scene.prepare(art.garage)
+        elif self.stage == 2:
+            for m in {c["model"] for c in self.w["cars"].values()}:
+                self.scene.prepare(art.chassis, (m,))
+        elif self.stage == 3:
+            p = self.w["people"][self.pid]
+            self.yaw, self.look = p["a"], p["look"]
+            self.prev_car = p["car"]
+            if p["car"]:
+                self.prev_heading = self.w["cars"][p["car"]]["a"]
+            i = math.floor(p["z"] / 256)
+            args = i, self.w["seed"], self.cfg["detail"]
+            self.scene.prepare(art.desert, args)
+        else:
+            self.go("game")
+            if self.host:
+                self.message("Oda açıldı  •  " + network.address())
+            elif self.kind != "load":
+                self.message("Kapıya bakıp " + keystr(self.cfg["keys"]["use"]) + " ile aç")
+            return
+        self.stage += 1
+
+    def save(self):
+        if self.client:
+            return
+        storage.save(self.w, self.slot)
+        self.sync_saves()
+        self.message("Oyun kaydedildi  •  Yuva " + str(self.slot))
+
+    def command(self, me, active):
+        cfg = self.cfg
+        keys = cfg["keys"]
+        events = []
+        down = []
+        if me["car"]:
+            heading = self.w["cars"][me["car"]]["a"]
+            if self.prev_car != me["car"]:
+                self.yaw, self.look = heading, 0
+            else:
+                self.yaw += heading - self.prev_heading
+            self.prev_heading = heading
+        self.prev_car = me["car"]
+        if active and self.wait <= 0:
+            delta = r.get_mouse_delta()
+            if not r.is_mouse_button_down(1) or not me["hold"]:
+                self.yaw += delta.x * 0.00235 * cfg["sens"]
+                self.look = max(-1.5, min(1.5, self.look - delta.y * 0.00235 * cfg["sens"]))
+            elif delta.x:
+                events.append(["rotate", delta.x * 0.017])
+            if me["hold"] and r.is_mouse_button_down(1) and delta.y:
+                events.append(["tilt", delta.y * 0.017])
+            if me["hold"] and r.get_mouse_wheel_move():
+                events.append(["reach", r.get_mouse_wheel_move() * 0.18])
+            for k, code in keys.items():
+                if k in network.KEYS:
+                    if r.is_key_down(code):
+                        down.append(k)
+                elif r.is_key_pressed(code):
+                    if k == "camera" and me["car"]:
+                        self.third = not self.third
+                    elif k == "guide":
+                        self.guide = not self.guide
+                    elif k in network.ACTIONS and not (cfg["auto"] and k in ("up", "down")):
+                        events.append([k, int(k == "drop" and r.is_key_down(keys["run"]))])
+            if r.is_mouse_button_down(0) and me["hold"]:
+                down.append("polish")
+            if r.is_mouse_button_released(0):
+                events.append(["release", 0])
+            if r.is_mouse_button_pressed(0):
+                events.append(["take", 0])
+            elif r.is_mouse_button_down(0) and not me["hold"] and abs(delta.y) + abs(delta.x) > 0:
+                events.append(["drag", (delta.x - delta.y) * 0.018])
+            if cfg["auto"]:
+                down.append("auto")
+        self.wait -= 1
+        return [self.yaw, self.look, down, events]
+
+    def update(self, dt):
+        active = self.mode == "game"
+        if not active and not (self.host or self.client):
+            return
+        me = self.w["people"][self.pid]
+        cmd = self.command(me, active)
+        if self.client:
+            self.client.poll(cmd)
+            self.w = self.client.view()
+            self.w["people"][self.pid].update(a=self.yaw, look=self.look)
+        else:
+            if self.host:
+                self.host.poll()
+            keys = network.control(self.w, "0", cmd)
+            inp = {"0": keys}
+            if self.host:
+                inp.update(self.host.keys)
+            self.acc += min(0.15, dt)
+            while self.acc >= STEP:
+                tick(self.w, inp)
+                self.acc -= STEP
+        if active and r.is_key_pressed(r.KEY_ESCAPE):
+            self.go("pause")
+
+    def options(self):
+        u = self.ui
+        d = self.cfg
+        u.title("Ayarlar")
+        u.navigation(12)
+        choices = [
+            ("auto", "Vites", "Otomatik" if d["auto"] else "Manuel"),
+            ("detail", "Grafik", PROFILE[d["detail"]]),
+            ("res", "Çözünürlük", " × ".join(map(str, RES[d["res"]]))),
+            ("fullscreen", "Tam ekran", None),
+            ("video", "Menü videosu", None),
+            ("display", "Araç göstergesi", None),
+            ("shake", "Kamera hareketi", None),
+            ("fov", "Görüş açısı", str(d["fov"]) + "°"),
+            ("sens", "Fare hassasiyeti", f"{d['sens']:.2f}"),
+        ]
+        for j, (k, label, v) in enumerate(choices):
+            if u.button(
+                label, 78 + (j // 5) * 566, 205 + (j % 5) * 66, 530, 54, v or ("Açık" if d[k] else "Kapalı")
+            ):
+                if k in ("detail", "res"):
+                    d[k] = (d[k] + 1) % 3
+                    if k == "res" and not d["fullscreen"]:
+                        r.set_window_size(*RES[d[k]])
+                elif k == "fov":
+                    d[k] = d[k] + 4 if d[k] < 92 else 56
+                elif k == "sens":
+                    d[k] = d[k] + 0.25 if d[k] < 2.5 else 0.5
+                else:
+                    d[k] = not d[k]
+                    if k == "fullscreen":
+                        r.toggle_borderless_windowed()
+                storage.settings(d)
+        if u.button("Tuşları değiştir", 644, 469, 530, 54):
+            self.page = 0
+            self.go("keys")
+        if u.button("Dinamik çözünürlük", 644, 535, 530, 54, "Açık" if d["adaptive"] else "Kapalı"):
+            d["adaptive"] = not d["adaptive"]
+            storage.settings(d)
+        if u.button("Geri", 78, 582, 260) or r.is_key_pressed(r.KEY_ESCAPE):
+            self.go("pause" if self.w else "home")
+
+    def bindings(self):
+        u = self.ui
+        u.title("Tuşlar")
+        if self.mode == "bind":
+            u.text(self.field_label + " için bir tuşa bas", 80, 244, 35)
+            u.text("Esc ile iptal et", 80, 303, 22, GRAY)
+            k = r.get_key_pressed()
+            if k == r.KEY_ESCAPE:
+                self.go("keys")
+            elif k in CODES and k:
+                conflicts = [
+                    a
+                    for a, b in self.cfg["keys"].items()
+                    if b == k and a != self.field and {a, self.field} != {"hand", "jump"}
+                ]
+                if conflicts:
+                    self.message("Tuş kullanımda • " + LABELS[list(KEYS).index(conflicts[0])])
+                else:
+                    self.cfg["keys"][self.field] = k
+                    storage.settings(self.cfg)
+                    self.go("keys")
+            return
+        items = list(KEYS)[self.page * 10 : self.page * 10 + 10]
+        u.navigation(len(items) + 3)
+        for j, k in enumerate(items):
+            label = LABELS[self.page * 10 + j]
+            if u.button(label, 78 + (j // 5) * 568, 204 + (j % 5) * 65, 532, 53, keystr(self.cfg["keys"][k])):
+                self.field = k
+                self.field_label = label
+                self.go("bind")
+        if u.button("Sayfa " + str(self.page + 1) + " / 2", 78, 559, 298):
+            self.page = 1 - self.page
+        if u.button("Varsayılan tuşlar", 400, 559, 325):
+            self.cfg["keys"] = defaults()["keys"]
+            storage.settings(self.cfg)
+        if u.button("Geri", 751, 559, 260) or r.is_key_pressed(r.KEY_ESCAPE):
+            self.go("options")
+
+    def edit(self, field, label, return_to):
+        self.field = field
+        self.field_label = label
+        self.buffer = self.values[field]
+        self.back = return_to
+        self.go("edit")
+        while r.get_char_pressed():
+            pass
+
+    def editor(self):
+        u = self.ui
+        u.title(self.field_label)
+        ch = r.get_char_pressed()
+        while ch:
+            if chr(ch).isprintable() and len(self.buffer) < 18:
+                self.buffer += chr(ch)
+            ch = r.get_char_pressed()
+        if r.is_key_pressed(r.KEY_BACKSPACE) or r.is_key_pressed_repeat(r.KEY_BACKSPACE):
+            self.buffer = self.buffer[:-1]
+        u.rect(80, 210, 600, 72, INK)
+        u.text(("•" * len(self.buffer) if self.field == "code" else self.buffer) + "_", 99, 224, 35)
+        u.navigation(2)
+        if u.button("Tamam", 80, 325, 280):
+            v = self.buffer.strip()
+            if v or self.field == "code":
+                if self.field == "ip":
+                    try:
+                        if not network.lan(v):
+                            raise ValueError
+                    except ValueError:
+                        self.message("Geçerli bir yerel IPv4 adresi yaz")
+                        return
+                self.values[self.field] = v
+                self.go(self.back)
+            else:
+                self.message("Bu alanı doldur")
+        if u.button("İptal", 390, 325, 290) or r.is_key_pressed(r.KEY_ESCAPE):
+            self.go(self.back)
+
+    def network_menu(self):
+        u = self.ui
+        u.title("Yerel ağ")
+        if self.finder:
             try:
-                restart = _run_update(log)
-            except Exception as exc:  # güncelleme asla oyunu bloklamaz
-                log.warning("guncelleme atlandi: %s", exc)
+                data, src = self.finder.recvfrom(1024)
+                title, n, m, locked = json.loads(data)
+                if network.lan(src[0]) and type(n) == type(m) == int and len(self.rooms) < 5:
+                    self.rooms[src[0]] = network.name(title) + f"   {n}/{m}" + ("   •" if locked else "")
+            except (BlockingIOError, ConnectionResetError):
+                pass
+            except (ValueError, TypeError, RecursionError):
+                self.message("Geçersiz oda duyurusu")
+        u.navigation(8 + len(self.rooms))
+        for j, (k, t) in enumerate((("name", "Oyuncu adı"), ("room", "Oda adı"), ("code", "Oda şifresi"))):
+            value = self.values[k] if k != "code" else "•" * len(self.values[k]) or "Yok"
+            if u.button(t, 78, 183 + j * 54, 490, 47, value):
+                self.edit(k, t, "network")
+        if u.button("Kapasite", 78, 345, 490, 47, str(self.limit) + " kişi"):
+            self.limit = self.limit % 8 + 1 if self.limit < 8 else 2
+        u.text("İlk araç   /   Bozkır 630  •  Dorsesiz", 85, 412, 22, GRAY)
+        if u.button("Yeni oda aç", 78, 466, 490, 53):
+            self.go("host")
+        if u.button("Oda ara", 643, 183, 525):
+            if self.finder:
+                self.finder.close()
+            self.rooms = {}
+            self.finder = network.discover()
+            self.message("Yerel ağ taranıyor • IP ile de katılabilirsin")
+        for j, (ip, info) in enumerate(self.rooms.items()):
+            if u.button(info, 643, 240 + j * 44, 525, 41, ip):
+                self.values["ip"] = ip
+        if u.button("Sunucu IP adresi", 643, 466, 525, 53, self.values["ip"] or "Gir"):
+            self.edit("ip", "Sunucu IP adresi", "network")
+        if u.button("Katıl", 643, 529, 525, 53):
+            if not self.values["ip"]:
+                self.message("Listeden bir oda seç veya sunucunun IP adresini yaz")
+            else:
+                self.begin("join")
+        if u.button("Geri", 78, 570, 240) or r.is_key_pressed(r.KEY_ESCAPE):
+            self.go("home")
 
-        if restart:
-            # os.execv Windows'ta bosluklu yolu bozar; subprocess list ile guvenli.
-            exit_code = subprocess.call(
-                [sys.executable, str(ROOT / "main.py"), "--skip-update"], cwd=str(ROOT)
+    def slots(self):
+        u = self.ui
+        load = self.mode == "load"
+        u.title("Kayıtlar" if load else "Kayıt yuvası seç")
+        u.navigation(4)
+        for i in range(1, 4):
+            info = self.saves.get(i)
+            if u.button(
+                f"Yuva 0{i}    " + (info[0] if info else "Boş"),
+                78,
+                137 + i * 80,
+                737,
+                65,
+                info[1] if info else "",
+                not load or bool(info),
+            ):
+                if load:
+                    self.begin("load", i)
+                elif info:
+                    self.pending = (self.mode, i)
+                    self.go("overwrite")
+                else:
+                    self.begin(self.mode, i)
+        if u.button("Geri", 78, 500, 270) or r.is_key_pressed(r.KEY_ESCAPE):
+            self.go("home")
+        if load:
+            u.text("Yerel ağ kayıtlarını açınca oda yeniden kurulur.", 80, 455, 21, GRAY)
+
+    def pause(self):
+        u = self.ui
+        u.title("Oyun menüsü" if self.host or self.client else "Duraklatıldı")
+        opts = [
+            ("Oyuna dön", "game"),
+            ("Kaydet", "save"),
+            ("Ayarlar", "options"),
+            ("Ana menü", "leave"),
+            ("Oyundan çık", "exit"),
+        ]
+        u.navigation(len(opts))
+        for j, (label, k) in enumerate(opts):
+            if u.button(label, 79, 205 + j * 62, 407, 52, active=k != "save" or not self.client):
+                if k == "save":
+                    self.save()
+                else:
+                    self.go(k)
+        if self.host or self.client:
+            u.text("Oyun ağda devam ediyor", 569, 218, 29, AMBER, 1)
+            if self.host:
+                u.text("IP   " + network.address(), 569, 269, 25)
+            for j, p in enumerate(self.w["people"].values()):
+                u.text(p["name"], 569, 317 + j * 33, 22)
+        if r.is_key_pressed(r.KEY_ESCAPE):
+            self.go("game")
+
+    def confirm(self):
+        u = self.ui
+        if self.mode == "recover":
+            u.title("Kayıt açılamadı")
+            u.text("Önceki kayıt sürümü denensin mi?", 80, 218, 27)
+            u.navigation(2)
+            if u.button("Yedeği aç", 80, 320):
+                self.begin("load", self.slot, True)
+            if u.button("İptal", 80, 380) or r.is_key_pressed(256):
+                self.go("home")
+        elif self.mode == "overwrite":
+            u.title("Dolu kayıt yuvası")
+            u.text("İlk kaydettiğinde bu yuvadaki oyun yedeğe taşınacak.", 80, 218, 27)
+            u.navigation(2)
+            if u.button("Devam et", 80, 320):
+                self.begin(*self.pending)
+            if u.button("Vazgeç", 80, 380) or r.is_key_pressed(256):
+                self.go("home")
+        else:
+            u.title("Oturumu kapat")
+            u.text(
+                "Sunucudan ayrılacaksın." if self.client else "Kaydedilmeyen ilerleme kaybolacak.",
+                80,
+                218,
+                27,
             )
-            return exit_code
+            u.navigation(3)
+            quit_game = self.mode == "exit"
+            if u.button("Vazgeç", 80, 300) or r.is_key_pressed(256):
+                self.go("pause")
+            if u.button("Kaydet ve çık", 80, 361, active=not self.client):
+                self.save()
+                self.end(quit_game)
+            if u.button("Oturumdan ayrıl" if self.client else "Kaydetmeden çık", 80, 422):
+                self.end(quit_game)
 
-        from AnomalyEngine import bootstrap
+    def frame(self, dt):
+        u = self.ui
+        u.start()
+        was_playing = self.mode == "game"
+        if self.w and self.mode != "loading":
+            try:
+                self.update(dt)
+            except ERRORS as e:
+                if not self.client:
+                    raise
+                self.end()
+                self.message("Bağlantı kesildi • " + str(e))
+        if self.w and self.mode != "loading":
+            me = self.w["people"][self.pid]
+            if was_playing:
+                self.scene.adjust_quality(dt, self.cfg)
+            cam = self.scene.paint(
+                self.w, me, self.third, self.cfg, paused=self.mode != "game" and self.w["limit"] == 1
+            )
+            if self.mode == "game":
+                u.hud(self.w, me, cam, self.scene.origin, self.cfg, self.guide, self.third)
+                if me["timer"] > 0:
+                    u.toast(me["msg"])
+            else:
+                r.draw_rectangle(0, 0, u.width, u.height, col(INK, 209))
+        else:
+            u.backdrop(self.cfg)
+            if self.mode != "home":
+                r.draw_rectangle(0, 0, u.width, u.height, col(INK, 139))
+        try:
+            if self.mode == "home":
+                j = u.home(self.saves)
+                if j == 0:
+                    self.begin(
+                        "load",
+                        max(self.saves, key=lambda i: time.strptime(self.saves[i][0], "%d.%m.%Y  %H.%M.%S")),
+                    )
+                elif j in (1, 2, 3, 4):
+                    self.go(("", "new", "network", "load", "options")[j])
+                elif j == 5:
+                    self.done = True
+            elif self.mode == "loading":
+                if r.is_key_pressed(256):
+                    self.end()
+                else:
+                    self.loading()
+            elif self.mode == "pause":
+                if not was_playing:
+                    self.pause()
+            elif self.mode == "options":
+                self.options()
+            elif self.mode in ("keys", "bind"):
+                self.bindings()
+            elif self.mode == "network":
+                self.network_menu()
+            elif self.mode == "resume_lan":
+                self.resume_lan()
+            elif self.mode == "edit":
+                self.editor()
+            elif self.mode in ("new", "host", "load"):
+                self.slots()
+            elif self.mode != "game":
+                self.confirm()
+        except ERRORS as exc:
+            if self.mode == "loading":
+                self.end()
+                if self.kind == "load" and not self.backup and not isinstance(exc, OSError):
+                    self.go("recover")
+                if self.kind == "join":
+                    self.go("network")
+            self.message("İşlem başarısız • " + str(exc))
+            print(type(exc).__name__, exc)
+        if time.monotonic() < self.expiry and not (
+            self.mode == "game" and self.w["people"][self.pid]["timer"] > 0
+        ):
+            u.toast(self.note)
 
-        exit_code = bootstrap.selftest() if selftest else bootstrap.run()
-        return exit_code
-    except Exception as exc:
-        log.error("kritik hata: %s", exc)
-        raise
+
+def run():
+    os.chdir(Path(__file__).parent)
+    r.set_trace_log_level(4)
+    r.set_config_flags(r.FLAG_WINDOW_RESIZABLE | r.FLAG_MSAA_4X_HINT)
+    cfg = read_settings()
+    r.init_window(*RES[cfg["res"]], "Dustbound | Çöl Yolculuğu")
+    r.set_window_min_size(800, 450)
+    if cfg["fullscreen"]:
+        r.toggle_borderless_windowed()
+    r.set_exit_key(0)
+    r.set_target_fps(60)
+    game = Game()
+    try:
+        while not game.done:
+            if r.window_should_close():
+                if game.w and game.mode != "loading":
+                    game.go("exit")
+                else:
+                    break
+            active = r.is_window_focused()
+            r.set_target_fps(60 if active else 20)
+            if not active and game.mode == "game":
+                game.go("pause")
+            r.begin_drawing()
+            game.frame(r.get_frame_time())
+            r.end_drawing()
     finally:
-        log.session_end(exit_code)
+        game.shutdown()
+        game.ui.close()
+        r.close_window()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    run()
