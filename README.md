@@ -1,10 +1,10 @@
-# Dustbound 0.6.1 · Çöl Yolculuğu
+# Dustbound 0.7.0 · Çöl Yolculuğu
 
 Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur ve çöl yoluna çık. Tek başına ya da aynı yerel ağda toplam 2–8 kişi oynayabilirsin.
 
 ## Taşınabilir Windows paketi
 
-[**Dustbound-0.6.1-Okul-Windows.zip**](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.6.1/Dustbound-0.6.1-Okul-Windows.zip) arşivini tamamen çıkarıp **Baslat.cmd** dosyasını aç. 64 bit Windows 10/11, OpenGL 3.3 ve kullanıcı klasörüne yazma izni gerekir. Python ve oyun kitaplıkları `runtime` içinde gelir. Oyun çevrimdışı çalışır. Yeni sürümleri almak için internet gerekir. Düşük donanımda 960 × 540 ve düşük grafik düzeyini seç.
+[**Dustbound-0.7.0-Okul-Windows.zip**](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.7.0/Dustbound-0.7.0-Okul-Windows.zip) arşivini tamamen çıkarıp **Baslat.cmd** dosyasını aç. 64 bit Windows 10/11, OpenGL 3.3 ve kullanıcı klasörüne yazma izni gerekir. Python ve oyun kitaplıkları `runtime` içinde gelir. Oyun çevrimdışı çalışır. Yeni sürümleri almak için internet gerekir. Düşük donanımda 960 × 540 ve düşük grafik düzeyini seç.
 
 [Deneme görüntülerini indir](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.6.0/Dustbound-0.6.0-Galeri.zip). Bu arşiv isteğe bağlıdır. Çıkartmalar oyun paketinde bulunur.
 
@@ -25,10 +25,18 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 - Güncelleyici dosya boyutunu ve GitHub'ın sağladığı SHA-256 değerini karşılaştırır. Bu değer, paketin indirme sırasında değişip değişmediğini kontrol eder. Yeni kopya `%LOCALAPPDATA%\Dustbound\versions` altında ayrı bir klasöre kurulur. Ana menü çizildiğinde güncelleme etkinleşir. Sonraki açılışlarda aynı **Baslat.cmd** dosyasını kullan.
 - Yalnızca klasördeki kopyayı başlatmak ve ağ kontrolünü atlamak için `Baslat.cmd --offline` veya `python main.py --offline` kullanılabilir. Test menüsü sadece tek oyuncuda **K** veya **Esc → Test menüsü** ile açılır. Yerel ağda oda sahibi dahil herkes için kapalıdır. Tek oyuncuda dolu depolu araç ekleyebilir, elin boşken sprey veya çıkartma alabilirsin. Araca bakıp **E** ile uygula. **K** veya **Esc** menüyü kapatır.
 
+## Yelkovan R4 ve uzun yol
+
+[İlk benzinlik](preview/ilk_durak.png) · [Ön kaldırma](preview/tek_teker.png) · [Viraj](preview/viraj.png) · [Şalter bağlantısı](preview/kablo.png) · [Sürücü paneli](preview/salter.png)
+
+- Yeni dünyada yaklaşık 420. metredeki ilk benzinlikte, pompaların arasında kırmızı bir R4 var. Ön tekerleği ve aküsü hemen yanında. Parçayı eline al, yuvaya bak ve **E** ile tak. Tek oyuncuda **K → Yelkovan R4** ile tam bir motosiklet de çağırabilirsin.
+- **B** ile bin, **I** ile çalıştır. Manuel viteste **↑** ile birinci vitese geç. **W** ile hızlan, düz giderken **Sol Ctrl** tuşunu basılı tutarak ön kaldır. Tuşu bırakınca ön teker iner, **S** ile frenleyince daha hızlı iner. **A** ve **D** ile viraja yat. **C** kamerayı değiştirir.
+- Yeni rotalarda yapıların yaklaşık %60’ı kaldırıldı. Bazı durakların arası 2,65 km. Eski kayıtlarda daha önce keşfettiğin son durağa kadar yapılar korunur. İlk benzinliği önceden ziyaret ettiysen ilerideki duraklarda R4 arayabilirsin.
+
 ## Evler, yol araçları ve bidonlar
 
 - Evlerin zemin katına ortadaki açık girişten gir. Pencereler saydamdır ve geçişi engeller. Yiyecek ve yedek parçalar için odaların içine de bak.
-- Yeni keşfedilen duraklardaki araçların kapısı, camı, kaputu veya mekanik parçaları eksik olabilir. Araca uyan parçaları çevrede ve evlerde ara. **K** menüsünden çağrılan araçlar tam gelir.
+- Yeni keşfedilen duraklardaki otomobillerde 8–10 parça eksiktir. Sonraki duraklarda bulabileceğin R4’ün üç parçası eksiktir. Araca uyan parçaları çevrede ve evlerde ara. **K** menüsünden çağrılan araçlar tam gelir.
 - Boşalan bidon elinde kalır. **K → Boş bidon** ile de alabilirsin. Dolu bidonu eline alıp yerdeki boş bidona bak veya boş bidonu tutup dolu olana bak. **R** veya **E** tuşunu basılı tut, istediğin litrede bırak. Aynı türden iki dolu bidon arasında eldeki bidondan hedefe akar.
 - Bidon elindeyken fare tekerleği her adımda **0,1 L**, **Shift** ile **1 L** değiştirir. Sıfırda serbest doluma dönersin. Örneğin 2,5 L seçip **R** tuşunu basılı tutarsan mevcut miktarın üzerine en fazla 2,5 L eklenir. Daha erken bırakabilir veya akış sırasında **Shift** ile saniyede 0,2 litreye yavaşlatabilirsin. Kap boşaldığında, hedef dolduğunda veya hedefi kaybettiğinde akış kesilir.
 - Kontağı kapatıp boş bidonla aracın yakıt, yağ veya antifriz girişine bak. **R** ile araçtan al. Dolu bidonla aynı işlemi yaparak araca geri koyabilirsin. Benzin ve motorin karışmaz.
@@ -57,7 +65,9 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 - Beyaz dorsenin arka yanından **L** ile rampayı aç ve rampanın alt ucundan yukarı yürü. İçeride **G** ile eşya bırakabilirsin. Rampa üzerinde oyuncu varken kapatma ve içeride biri varken araç yükleme engellenir.
 - Başlangıç garajında, ilk benzinlikte (yaklaşık 420 m) ve mola tesisinde tezgâha yaklaşıp **E** ile alım satım yap. Her oyuncu 0 TL ile başlar. Satın alınan ürün eline gelir. **G** ile bırakıp yeni bir ürün alabilirsin. Normal zombiler 5 TL, koşucular 10 TL, muhafızlar ve kabile reisleri 20 TL bırakır. Paranın üzerinden geçerek topla. Araçla toplarsan sürücünün hesabına geçer.
 - **V** yüzeye hizalamayı açıp kapatır. Aracın, dorsenin, duvarın veya zeminin yüzeyine bak. Hizalama basitleştirilmiş çarpışma kutularını kullanır. Sağ fare basılıyken yatay ve dikey hareketle döndür. **Z** ile kaynak yap. Serbest modda havada da sabitleyebilirsin.
-- Şalteri ve cihazları ayrı ayrı kaynakla. Elin boşken **X** ile İngiliz anahtarını çıkar. **E** ile önce kapalı şalteri, sonra bağlanacak cihazları seç. Aynı cihazda tekrar **E** bağlantıyı söker. Bağlantı kurma mesafesi 30 metredir. **X** ile anahtarı kaldırıp şaltere bak ve **E** ile aç veya kapat. Araçta **Q** en yakın gövde şalterini çalıştırır.
+- Şalter elindeyken durmuş aracın ön paneline veya sürücü kapısına bakıp **E** ile tak. Kapıyı açman gerekmez. Serbest bir noktaya sabitlemek için **Z** kullan. Şalteri sökmek için elin boşken üzerine bakıp **Z** tuşuna bas.
+- Cihazı **Z** ile sabitle. **X** ile İngiliz anahtarını çıkar. **E** ile önce kapalı şalteri, sonra cihazı seç. Kesik sarı çizgi hedefi, mavi çizgi bağlı cihazı, yeşil çizgi çalışan cihazı gösterir. Kırmızı kesik çizgiyi gördüğünde **E** ile bağlantıyı sökebilirsin. En fazla 30 metre uzaktaki cihazları bağlayabilirsin.
+- **X** ile anahtarı kaldır. Dışarıdan **E**, sürüşte **Q** ile aç ve kapat. Ön panelde bağlı bir şalter varsa öncelik ondadır. Gösterge açık veya kapalı olduğunu ve bağlı cihaz sayısını gösterir.
 - Projektör ışık verir. Jet motoru bağlı aracı veya dorsenin çekicisini iter. Silahlar mermi bitene kadar ateş eder. Roket tek kullanımlıktır. Silah ve roketler zombileri etkiler. Boş elle **Z** ile kaynak sökülünce bağlantı da ayrılır.
 
 ## Çatı koltuğu, kabileler ve hava olayları
@@ -124,7 +134,7 @@ Takılı tekerlekler birlikte döner ve ön tekerlekler direksiyonu izler. **F**
 - **Zımpara** ilk garajda sol duvarın ön tarafındaki tezgahta ve yol duraklarında bulunur. Gövdeye veya paslı kapıya, kaputa, bagaj kapağına ya da motora bak. Sol fareyi basılı tut veya **E** ile tek tek sürt. Tam paslı yüzey üç geçişte temizlenir. Zımpara 120 etkili geçişten sonra yırtılır. Bu işlem motor sağlığını değiştirmez.
 - Çekici **8 ileri vitesli**. Yeni oyunda başlangıç garajındaki motor %78 sağlığa sahip bir V4. Çekiciye uygun V8 bulduğunda daha iyi çekiş elde edersin. Yedek motorlar tamirhane, hurdalık ve depolarda çıkabilir. V12 ve V16 nadirdir. Motoru sökmek için kontağı kapat, motor kapağını aç ve motora bakıp **F** tuşuna bas.
 - Sert darbeler çarpma yönüne ve hıza göre parçaları koparır. Düşen parçaları tekrar toplayıp takabilirsin. Tekerleklerde çekici ve otomobil ölçüleri farklıdır. Aynı modelin kapı ve camlarını kullan.
-- Yeni başlangıç için boş bir kayıt yuvası seç. 0.1 kayıtları mevcut araçlarıyla açılır. Önceden ziyaret edilmiş duraklara yeni malzeme eklenmez. Aynı odadaki herkesin 0.6.1 kullanması gerekir.
+- Yeni başlangıç için boş bir kayıt yuvası seç. 0.1 kayıtları mevcut araçlarıyla açılır. Önceden ziyaret edilmiş duraklara yeni malzeme eklenmez. Aynı odadaki herkesin 0.7.0 kullanması gerekir.
 
 ## Hayatta kalma ve taşıma
 
@@ -199,6 +209,7 @@ Kayıtlar **%USERPROFILE%\Dustbound\worlds.sqlite**, ayarlar **%USERPROFILE%\Dus
 | `game/weather.py` | Kayda ve yerel ağdaki ortak oyun saatine bağlı hava durumu |
 | `tools/sport.py`, `assets/SirokGT.blend`, `assets/sport.json`, `game/sport.py` | Spor arabanın Blender kaynağı, oyuna aktarılan parçalar ve geometri yükleyicisi |
 | `game/network.py`, `game/storage.py` | Yerel ağ ve sayfalı kayıt yuvaları |
+| `tools/motorbike.py`, `assets/YelkovanR4.blend`, `assets/bike.json` | Motosikletin düzenlenebilir Blender kaynağı ve oyundaki parçaları. Yeniden oluşturmak için `blender --background --factory-startup --python tools/motorbike.py` |
 | `tools/poyraz.py`, `assets/PoyrazV12.blend`, `assets/poyraz.json` | Poyraz için `blender --background --factory-startup --python tools/sport.py -- poyraz` |
 | `assets/Dustbound.blend` | Blender 4.5 ile üretilmiş düzenlenebilir model kopyası |
 | `tools/blender_source.py` | Aynı geometriyi Blender'a aktaran araç |

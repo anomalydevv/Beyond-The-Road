@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from game import disasters, network, sim, storage, survival, weather
 from game.interaction import attached, seat_eye
-from game.layout import CAPS, MODELS, ROOF, dist, ground, stop
+from game.layout import CAPS, CARS, ROOF, dist, ground, stop
 from game.physics import vehicle
 
 
@@ -69,7 +69,7 @@ class Expedition(unittest.TestCase):
         self.assertNotIn("pour", p)
 
     def test_install_occupy_exit_and_remove_all_models(self):
-        for model in MODELS:
+        for model in CARS:
             with self.subTest(model=model):
                 w = sim.new_world(44, 2)
                 c = w["cars"]["0"] = vehicle(model, 0, 0, -72, True)

@@ -223,6 +223,64 @@ def run(width, root=Path("preview")):
         c["rust"] = {s: 0 for s in ("body", *c["parts"])}
         view("kestrel", (-1.86, 3.45, -69.60), (0, 0.73, -66.08))
         view("kapi_foto", (-3.32, 0.92, -65), (0, 0.83, -65))
+        p["hold"] = sim.item(w, "switch", "sedan", sim.held_position(p))
+        cfg.update(fov=60)
+        view("panel_ekle", (-2.1, 1.65, -65), (0, .97, -65.64), hud=True)
+        switch = p["hold"]
+        sim.action(w, p, "use")
+        assert not p["hold"] and w["items"][switch]["panel"]
+        lamp = sim.item(w, "spot", "sedan", (0, 1.7, -65))
+        w["items"][lamp].update(weld=("cars", "0", 0, 1.69, .4, 0, 0))
+        sim.tick(w, {})
+        sim.action(w, p, "wrench")
+        sim.action(w, p, "use")
+        assert p.get("source") == switch
+        view("kablo", (-2.62, 1.78, -63.6), (0, 1.69, -64.6), hud=True)
+        sim.action(w, p, "use")
+        assert w["items"][lamp]["control"] == switch
+        view("bagli", (-2.62, 1.78, -63.6), (0, 1.33, -65.14), hud=True)
+        sim.action(w, p, "wrench")
+        sim.enter(w, p, "0", "seat_0")
+        sim.action(w, p, "power")
+        for _ in range(30):
+            sim.tick(w, {})
+        assert w["items"][lamp]["active"]
+        p.update(a=.42, look=-.35)
+        view("panel", hud=True)
+        w["items"].clear()
+        c = w["cars"]["0"] = vehicle("bike", 0, 0, -65, True)
+        c["rust"] = {s: 0.0 for s in ("body", *c["parts"])}
+        c["lights"] = True
+        cfg.update(fov=36)
+        view("r4", (2.15, 1.03, -66.76), (0, .595, -65))
+        rider = w["people"]["1"] = player("Efe")
+        sim.enter(w, rider, "0")
+        for _ in range(20):
+            sim.tick(w, {})
+        view("binis", (3.02, 1.48, -66.97), (0, .9, -65))
+        c.update(running=True, gear=1)
+        for _ in range(99):
+            sim.tick(w, {"1": ["gas", "auto", "duck"]})
+        assert c["wheelie"] > .5
+        view("tek_teker", world(c, 3.5, 1.03, -1.58), world(c, 0, 1.03, 0))
+        for _ in range(40):
+            sim.tick(w, {"1": ["gas", "auto", "right"]})
+        assert c["roll"] < -.4
+        view("viraj", world(c, 1.9, 1.12, -3.16), world(c, .4, .79, 0))
+        del w["people"]["0"]
+        p = rider
+        for _ in range(27):
+            sim.tick(w, {"1": ["auto"]})
+        p.update(a=c["a"], look=-.145)
+        cfg.update(fov=67)
+        view("gidon", hud=True)
+        view("takip", hud=True, third=True)
+        w = new_world(44)
+        p = w["people"]["0"] = player("Efe")
+        sim.populate(w, 1)
+        c = w["cars"]["r4"]
+        cfg.update(fov=50)
+        view("ilk_durak", world(c, 3.72, 2.3, -3.68), world(c, -.6, .45, 0))
     finally:
         scene.clear()
         ui.close()

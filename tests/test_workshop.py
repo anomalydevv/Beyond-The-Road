@@ -3,7 +3,7 @@ import unittest
 from random import Random
 
 from game import devices, haul, network, sim, survival
-from game.layout import MODELS, ground, stop
+from game.layout import CARS, ground, stop
 from game.physics import vehicle
 
 
@@ -55,7 +55,7 @@ class Workshop(unittest.TestCase):
 
     def test_exit_door(self):
         w, p = self.w, self.p
-        for m in MODELS:
+        for m in CARS:
             c = w["cars"]["0"] = vehicle(m, 0, 0, -55, True)
             sim.enter(w, p, "0")
             sim.action(w, p, "enter")

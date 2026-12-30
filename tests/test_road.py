@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pyray as r
 
 from game import haul, network, storage, weather
-from game.layout import MODELS, SLOTS, ground, stop, world
+from game.layout import CARS, MODELS, SLOTS, ground, stop, world
 from game.physics import STEP, shift, step_car, vehicle
 from game.sim import action, new_world, player, populate, tick
 from game.ui import defaults
@@ -239,7 +239,7 @@ class Road(unittest.TestCase):
             self.assertEqual(again["cars"][str(n)]["model"], "sport")
 
     def test_visible_mirror_bounds(self):
-        for model in MODELS:
+        for model in CARS:
             x, y, z, size = mirror_position(model)
             sx, sy, sz = SLOTS[model]["seat_0"]
             depth = sz + 0.096 - z - 0.017

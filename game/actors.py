@@ -128,6 +128,50 @@ def pose(
         yield "thumb", thumb, IDENTITY, (1, 1, 1)
 
 
+def rider_pose(car, mount, breath):
+    """Use the existing skin weights. Swing the right leg over, then tuck at speed."""
+    tuck = min(1, abs(car["speed"]) / 33)
+    lean = -0.31 - 0.32 * tuck + 0.16 * car.get("wheelie", 0)
+    swing = sin(pi * mount)
+    hip_x = -0.42 * (1 - mount)
+    hip_y = 0.934 + 0.10 * swing
+    hip_z = 0.208 + 0.028 * tuck
+    shift = 0.13 * car["roll"]
+    height = 0.73 + 0.006 * breath
+    angle = (sin(lean / 2), 0, 0, cos(lean / 2))
+
+    def spine(k):
+        return hip_x + shift*k, hip_y + k*height*cos(lean), hip_z + k*height*sin(lean)
+
+    head = spine(0.94)
+    yield "head", head, IDENTITY, (0.75,) * 3
+    for side in (-1, 1):
+        yield "eye", (head[0]+side*.083, head[1]-.01, head[2]-.226), IDENTITY, (.75,) * 3
+    yield "body", spine(0.31), angle, (.83, height, .89)
+    for side in (-1, 1):
+        hip = hip_x + side*.136, hip_y+.015, hip_z
+        foot_down = max(1 - mount, max(0, 1 - abs(car["speed"])/2.3) if side == -1 else 0)
+        ankle = mix((side*.274,.414,.255), (-.447,.109,.286), foot_down)
+        knee = mix((side*.261 + shift*.35,.653,-.087), (-.46,.529,.095), foot_down)
+        if side == 1:
+            ankle = (ankle[0], ankle[1]+.87*swing, ankle[2]+.52*swing)
+            knee = (knee[0], knee[1]+.49*swing, knee[2]+.45*swing)
+        yield bone("leg", hip, knee, .21, .91)
+        yield bone("leg", knee, ankle, .21, .89)
+        yield "foot", (ankle[0],ankle[1],ankle[2]-.051), IDENTITY, (.84,.84,.91)
+        x,y,z = spine(.61)
+        shoulder = x + side*.201, y, z
+        turn = car["turn"]
+        wrist = (side*.29*cos(turn) - .047*sin(turn), .982, -.445 + side*.29*sin(turn) + .047*cos(turn))
+        mid = mix(shoulder, wrist, .5)
+        elbow = mid[0]+side*.114, mid[1]-.13-.06*tuck, mid[2]+.104
+        yield bone("arm", shoulder, elbow, .34, .9)
+        fore = bone("arm", elbow, wrist, .34, .91)
+        yield fore
+        yield "hand", wrist, fore[2], (.9,)*3
+        yield "thumb", (wrist[0]-side*.055, wrist[1]-.045, wrist[2]-.039), IDENTITY, (.86,)*3
+
+
 def axes(q):
     x, y, z, w = q
     return (

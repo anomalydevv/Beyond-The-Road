@@ -559,7 +559,9 @@ void main(){
         vec2 edge=abs(p)-carSize.xy;
         float shadow=1.-smoothstep(-.21,.51,max(edge.x,edge.y));
         vec2 gap=abs(p)-carSize.xy*vec2(.9,.63);
+        if(carSize.w>.5)gap=vec2(p.x,abs(p.y)-.717);
         float wheels=1.-smoothstep(.047,.34,length(gap*vec2(1.42,1.)));
+        if(carSize.w>.5 && p.y<0.)wheels*=1.-smoothstep(1.,1.3,carSize.w);
         light*=1.-max(shadow*.49,wheels*.86);
         if(carSize.z>.0){
             float rear=length(vec2(abs(p.x)-carSize.x*.76,p.y-carSize.y-.41));

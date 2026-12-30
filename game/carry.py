@@ -9,6 +9,7 @@ from .layout import (
     CRATES,
     MODELS,
     PROFILE,
+    body_point,
     cabin,
     carbox,
     clamp,
@@ -107,6 +108,8 @@ def storage_target(w, p, o):
         m = c["model"]
         px, pz = haul.loading_offset(c, p)
         dx, dz = rotate(0, -1, p["a"] - c["a"])
+        if m not in BAYS:
+            continue
         width, start, end, floor_y, room = BAYS[m]
         if m == "poyraz" and pz < cabin(m)[0] + 0.25 and accessible(c, "bay"):
             place = "bay"
@@ -620,7 +623,5 @@ def welded(w):
             continue
         group, key, x, y, z, angle, tilt = joint
         c = w[group][key]
-        x, y = rotate(x, y, c.get("roll", 0) + c.get("flip", 0))
-        y, z = rotate(y, z, c["pitch"])
-        x, y, z = world(c, x, y, z)
-        o.update(x=x, y=y, z=z, a=angle + c["a"], tilt=tilt + c["pitch"])
+        x, y, z = body_point(c, x, y, z)
+        o.update(x=x, y=y, z=z, a=angle + c["a"], tilt=tilt + c["pitch"] + c.get("wheelie", 0))

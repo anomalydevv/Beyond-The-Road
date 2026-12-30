@@ -16,6 +16,7 @@ TEAL = 0x236265
 GLASS = 0x82BBC3
 WHITE = 0xFFF7D9
 PAINT = {
+    "bike": 0xF53924,
     "sport": 0xE63918,
     "poyraz": 0x10BDBB,
     "truck": 0x29829A,

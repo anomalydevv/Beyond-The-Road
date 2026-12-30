@@ -451,6 +451,10 @@ def steering(sport=False):
 
 
 def chassis(m, detail=True):
+    if m == "bike":
+        from .sport import panel
+
+        return panel("frame", model=m)
     if m in ("sport", "poyraz"):
         from .sport import panel
 
@@ -953,6 +957,10 @@ def seat(g, m):
 
 
 def component(m, s, cylinders=None, diesel=False):
+    if m == "bike" and (s == "fork" or s in SLOTS[m]):
+        from .sport import panel
+
+        return panel(s, model=m)
     g = Geo()
     k = part(s)
     if m in ("sport", "poyraz") and k in ("door", "glass", "rear", "hood", "trunk", "lamp", "wheel", "seat"):

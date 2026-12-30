@@ -755,7 +755,7 @@ class Game:
             x = 78 + column * 383
             u.text(title, x, 191, 23, AMBER, 1)
             for row, choice in enumerate(choices):
-                y = 220 + row * 47
+                y = 214 + row * 44
                 if choice == "empty_can":
                     name = "Boş bidon"
                 elif choice == "seat_0":
@@ -770,7 +770,7 @@ class Game:
                     name = "Dizel V8 motor" if choice == "motor" else "Motorin bidonu"
                 else:
                     name = MODELS[choice][0] if choice in MODELS else NAMES[choice]
-                if u.button(name, x, y, 355, 45):
+                if u.button(name, x, y, 355, 42):
                     self.message(test_supply(self.w, self.w["people"][self.pid], choice))
                     self.go("game")
                     return

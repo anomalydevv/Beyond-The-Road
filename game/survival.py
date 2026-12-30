@@ -121,7 +121,7 @@ def watch_camps(w, players):
     camps = w.get("camps")
     if not camps:
         return
-    for n in {str(n) for p in players for n in nearby(p["z"])} & camps.keys():
+    for n in {str(n) for p in players for n in nearby(p["z"], w.get("route", 1))} & camps.keys():
         group = camps[n]
         if not group["members"]:
             continue

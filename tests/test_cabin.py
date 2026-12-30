@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from game.actors import pose
 from game.interaction import cabin_target, seat_eye
-from game.layout import MODELS, PROFILE, SLOTS, brake_lever, ground
+from game.layout import CARS, PROFILE, SLOTS, brake_lever, ground
 from game.ui import driving_tip
 from game.physics import vehicle
 from game.sim import action, enter, new_world, player, tick
@@ -25,7 +25,7 @@ class Cabin(unittest.TestCase):
             tick(self.w, {"0": keys})
 
     def test_parking_lever_and_hill_start(self):
-        for model in MODELS:
+        for model in CARS:
             with self.subTest(model=model):
                 self.setup_car(model)
                 c, p = self.c, self.p
@@ -67,7 +67,7 @@ class Cabin(unittest.TestCase):
             self.assertEqual(self.c["lights"], state)
 
     def test_crouch_crosses_only_a_real_opening(self):
-        for model in MODELS:
+        for model in CARS:
             for mode in ("closed", "open", "missing", "standing"):
                 with self.subTest(model=model, mode=mode):
                     self.setup_car(model)
@@ -88,7 +88,7 @@ class Cabin(unittest.TestCase):
                     self.assertFalse(self.p["cabin"])
 
     def test_driver_and_passenger_reach_and_release(self):
-        for model in MODELS:
+        for model in CARS:
             for index in (0, 1):
                 with self.subTest(model=model, index=index):
                     self.setup_car(model)

@@ -10,6 +10,7 @@ from game.layout import (
     HATCH,
     LEAVES,
     MODELS,
+    CAR_SLOTS,
     PROFILE,
     SLOTS,
     cabin,
@@ -43,7 +44,7 @@ class BarePanel(Geo):
 
 class Geometry(unittest.TestCase):
     def test_mirrored_pairs_and_attachment_points(self):
-        for model, slots in SLOTS.items():
+        for model, slots in CAR_SLOTS.items():
             for k in ("wheel", "lamp", "door"):
                 for j in (0, 2):
                     a, b = f"{k}_{j}", f"{k}_{j + 1}"
@@ -75,7 +76,7 @@ class Geometry(unittest.TestCase):
             )
 
     def test_axles_clearance_and_scale(self):
-        for model, slots in SLOTS.items():
+        for model, slots in CAR_SLOTS.items():
             _, width, length, *_ = MODELS[model]
             for i in range(4):
                 with self.subTest(model=model, wheel=i):
@@ -98,7 +99,7 @@ class Geometry(unittest.TestCase):
             self.assertLess(eye, cabin(model)[2] - 0.085)
 
     def test_openings_follow_hinges(self):
-        for m, slots in SLOTS.items():
+        for m, slots in CAR_SLOTS.items():
             c = vehicle(m, 5, 0, 12, True)
             c["a"] = 0.731
             _f, _e, h = cabin(m)

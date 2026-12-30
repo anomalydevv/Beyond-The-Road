@@ -137,7 +137,8 @@ def step_car(w, c, keys, dt):
     moving = abs(v)
     crosswind, headwind, turbulence = c.pop("gust", (0, 0, 0))
     c["impact"] = max(0.0, c.get("impact", 0.0) - dt)
-    radius = 0.49 if model == "truck" else 0.36
+    bike = model == "bike"
+    radius = 0.49 if model == "truck" else 0.325 if bike else 0.36
     engine = ENGINES[c.get("cylinders", FACTORY[model])]
     baseline = ENGINES[FACTORY[model]]
     fit = efficiency(c)
@@ -177,6 +178,10 @@ def step_car(w, c, keys, dt):
     steer = ("right" in keys) - ("left" in keys)
     steering = 0.59 / (1 + 0.039 * moving + 0.0018 * moving * moving)
     c["turn"] += (steer * steering - c["turn"]) * min(1, dt * (5.8 if steer else 8.1))
+    if bike and moving < 0.1:
+        c["wheelie"] = 0.0
+        c["lift_rate"] = 0.0
+        c["roll"] *= max(0, 1 - dt * 10)
     if (
         not c["running"]
         and not c.get("thrust")
@@ -288,12 +293,16 @@ def step_car(w, c, keys, dt):
     limit = (5.8 if sand else 9.35) * (0.86 if trailer else 1.0) * (0.83 if hand else 1.0)
     limit *= adhesion * (1.13 if model in ("sport", "poyraz") and not sand else 1.0)
     max_yaw = min(1.05, limit / max(1.0, moving))
-    if hand and steer and moving > 7 and not trailer and not c["flip"]:
+    if bike:
+        max_yaw *= 1.15 * (1 - 0.87 * c.get("wheelie", 0.0))
+    if not bike and hand and steer and moving > 7 and not trailer and not c["flip"]:
         c["slide"] = min(1, c["slide"] + dt * 5.8)
     slip = c["slide"]
     grip *= 1 - 0.76 * slip
     yaw = clamp(desired, -max_yaw, max_yaw) * (1 + 1.05 * slip)
     traction = clamp(power, -4.25, 4.25) if low_range else clamp(power, -6, 6) * (0.58 if sand else 1)
+    if bike:
+        traction = clamp(power, -5, 9.8) * (0.46 if sand else adhesion)
     if ramp:
         # Low-gear throttle and engine drag vary continuously with wheel speed.
         traction *= adhesion * clamp(1.6 - moving * 0.32, 0, 1)
@@ -326,7 +335,7 @@ def step_car(w, c, keys, dt):
     side_limit = min(moving * 0.55 + 4 * turbulence, 5.5)
     c["side"] = clamp(c["side"], -side_limit, side_limit)
     # Tip only if an already tilted chassis is still being loaded on one side.
-    unstable = abs(c["roll"]) > 0.55 and abs(lateral) > 5.0
+    unstable = not bike and abs(c["roll"]) > 0.55 and abs(lateral) > 5.0
     c["tip_time"] = clamp(c["tip_time"] + dt * (1 if unstable else -3), 0, 0.5)
     if c["tip_time"] > 0.38 and not c["flip"]:
         c["flip"] = 0.01
@@ -355,8 +364,12 @@ def step_car(w, c, keys, dt):
             return haul.deck_height(ramp, depth, surface)
         return surface
 
-    half = length * 0.315
-    fl, fr, bl, br = [contact(i * width * 0.45, j * half) for j in (-1, 1) for i in (-1, 1)]
+    half = 0.717 if bike else length * 0.315
+    if bike:
+        fl = fr = contact(0, -half)
+        bl = br = contact(0, half)
+    else:
+        fl, fr, bl, br = [contact(i * width * 0.45, j * half) for j in (-1, 1) for i in (-1, 1)]
     h = (fl + fr + bl + br) * 0.25
     # Use a damped spring for deck transitions, including the change in slope at the hinge.
     if ramp:
@@ -371,11 +384,24 @@ def step_car(w, c, keys, dt):
         * dt
         * response
     )
-    c["roll"] += (
-        (atan2(fr + br - fl - bl, width * 1.8) + clamp(lateral * 0.009, -0.21, 0.21)
-         - crosswind * wind_scale * 0.14 - c["roll"]) * dt * 7
-    )
-    for i, surface in enumerate((fl, fr, bl, br)):
+    if bike:
+        # A damped torque response makes throttle lifts and brake landings continuous.
+        lift = c.get("wheelie", 0.0)
+        enabled = ("duck" in keys and gas and power > 0 and not brake and not hand
+                   and not ramp and 2 < v < 47 and not c["flip"])
+        target = (0.68 * clamp((v - 2) / 5, 0, 1) * clamp((47 - v) / 12, 0, 1)
+                  * (1 - min(0.78, abs(lateral) / 12)) * (0.65 if sand else adhesion)) if enabled else 0
+        stiffness = 14 if brake else 8
+        rate = c.get("lift_rate", 0) + dt * (stiffness**2 * (target - lift) - 1.68 * stiffness * c.get("lift_rate", 0))
+        c["wheelie"] = clamp(lift + dt * rate, 0, 0.72)
+        c["lift_rate"] = rate if 0 < c["wheelie"] < 0.72 else 0
+        lean = clamp(-atan2(lateral, 9.81) - crosswind * 0.08, -0.78, 0.78)
+        c["roll"] += (lean - c["roll"]) * min(1, dt * 6.8)
+    else:
+        lean = (atan2(fr + br - fl - bl, width * 1.8) + clamp(lateral * 0.009, -0.21, 0.21)
+                - crosswind * wind_scale * 0.14)
+        c["roll"] += (lean - c["roll"]) * dt * 7
+    for i, surface in enumerate(() if bike else (fl, fr, bl, br)):
         wheel_y = (
             c["y"]
             + (-1 if i % 2 == 0 else 1) * width * 0.45 * sin(c["roll"])
@@ -412,7 +438,7 @@ def step_car(w, c, keys, dt):
             if any(hit(nx + qx, nz + qz, b, width * 0.46) for b in blocks):
                 severity = hypot(v, c["side"])
                 if severity >= 2 and w["tick"] - c.get("blast_tick", -600) > 240:
-                    for n in nearby(nz):
+                    for n in nearby(nz, w.get("route", 1)):
                         sx, _, sz, kind = stop(n, w["seed"])
                         if kind == 0 and any(
                             hit(nx + qx, nz + qz, (sx + side * 5, sz, 0.84, 0.69, 0), width * 0.46)
@@ -457,7 +483,9 @@ def impact(w, c, speed, end):
 
     key = next((i for i, o in w["cars"].items() if o is c), "")
     taken = occupied(w, key) if key else set()
-    if end < 0:
+    if c["model"] == "bike":
+        order = ["lamp_0", "lamp_1", "wheel_0", "radiator"] if end < 0 else ["wheel_1", "battery"]
+    elif end < 0:
         order = ["lamp_0", "lamp_1", "hood", "glass", "radiator", "wheel_0", "battery", "motor"]
     elif end > 0:
         order = ["trunk", "rear", "door_3", "door_2", "wheel_2", "wheel_3"]
@@ -472,7 +500,7 @@ def impact(w, c, speed, end):
         detach(w, c, s, vx, 1.71 + j * 0.36, vz, side * (2.0 + j))
     if missing(c):
         c["running"] = False
-    if end == 0 and speed > 33 and abs(c["roll"]) > 0.093:
+    if c["model"] != "bike" and end == 0 and speed > 33 and abs(c["roll"]) > 0.093:
         c["flip"] = 0.01
 
 

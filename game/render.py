@@ -7,7 +7,7 @@ from time import perf_counter
 import pyray as r
 
 from . import art, customs, haul, lighting, ragdoll, sport, survival, vehicles, weather
-from .actors import palette, pose, segment, skin
+from .actors import palette, pose, rider_pose, segment, skin
 from .interaction import attached, seat_eye
 from .layout import (
     FACTORY,
@@ -19,6 +19,7 @@ from .layout import (
     service_lid,
     brake_lever,
     barricades,
+    bike_transform,
     cabin,
     clamp,
     dist,
@@ -283,7 +284,8 @@ class Scene:
                     y += 0.62
                 if me["seat"] == ROOF:
                     y = c["y"] + cabin(c["model"])[2] + 1.38
-                for i in range(1, 43 if c.get("trailer") else 31 if c["model"] == "truck" else 23):
+                steps = 43 if c.get("trailer") else 31 if c["model"] == "truck" else 16 if c["model"] == "bike" else 23
+                for i in range(1, steps):
                     nx = x - sin(a) * cos(l) * 0.36
                     ny = y - sin(l) * 0.36
                     nz = z + cos(a) * cos(l) * 0.36
@@ -292,6 +294,8 @@ class Scene:
                     x, y, z = nx, ny, nz
             else:
                 x, y, z = seat_eye(c, me["seat"], me["look"])
+                if c["model"] == "bike":
+                    l += c.get("wheelie", 0.0) * 0.34 - 0.096
                 if not me["hold"]:
                     l -= 0.054
                     if shake:
@@ -327,6 +331,21 @@ class Scene:
             float(c["running"] and c["gear"] < 0),
             c.get("rust", {}).get("body", 1.0),
         )
+        if m == "bike":
+            x, y, z, a, p, b = bike_transform(c)
+            parent = matrix(x, y, z - self.origin, a, p, b)
+            self.draw(art.chassis, (m,), 0, 0, 0, parent=parent, lights=lamps + customs.finish(c))
+            fork = r.matrix_multiply(matrix(0, .946, -.445, c["turn"]), parent)
+            self.draw(art.component, (m, "fork"), 0, 0, 0, parent=fork, lights=lamps + customs.finish(c))
+            for slot in c["parts"]:
+                u, v, j = SLOTS[m][slot]
+                model = parent
+                if slot == "wheel_0":
+                    model, v, j = fork, v-.946, j+.445
+                spin = c["spin"] if slot.startswith("wheel") else 0
+                self.draw(art.component, (m, slot), u, v, j, p=spin, parent=model, lights=lamps)
+            self.draw(shadow, (1.08, 2.39), c["x"], c["y"], c["z"], a, c["pitch"], cast=False)
+            return
         self.draw(
             art.chassis,
             (m,) if range_to_car < 43 else (m, False),
@@ -484,6 +503,20 @@ class Scene:
                 for j in range(8):
                     self.draw(flame, (False,), o["x"], o["y"], o["z"], j * 0.785, -0.4)
                 continue
+            if o.get("panel") and o.get("weld"):
+                car = w["cars"].get(o["weld"][1])
+                if car:
+                    parent = matrix(car["x"], car["y"], car["z"] - self.origin, car["a"],
+                                    car["pitch"], car["roll"] + car["flip"] + rocking(car))
+                    if car["model"] == "bike":
+                        x, y, z, a, pitch, roll = bike_transform(car)
+                        parent = matrix(x, y, z-self.origin, a, pitch, roll)
+                    scale = 0.38 if car["model"] == "bike" else 0.68
+                    mount = matrix(*o["weld"][2:5])
+                    local = r.matrix_multiply(r.matrix_scale(scale, scale, scale), mount)
+                    self.draw(art.component, (*args, bool(o.get("on"))), 0, 0, 0,
+                              parent=r.matrix_multiply(local, parent))
+                    continue
             if o["slot"] in ("switch", "spot"):
                 args += (bool(o.get("active") or o.get("on")),)
             if o.get("active") and o["slot"] in ("jet", "rocket"):
@@ -722,7 +755,7 @@ class Scene:
             return
         x, y, z = self.eye
         shelter = 0.0, 0.0, -500.0, 0.0
-        for n in nearby(me["z"]):
+        for n in nearby(me["z"], self.route):
             sx, sy, sz, _ = stop(n, self.seed)
             if abs(sz - me["z"]) < 28:
                 shelter = sx, sz + 9, sy + 4.0, 0.0
@@ -801,13 +834,13 @@ class Scene:
             if key[0] is art.desert and (
                 key[1][0] < indices.start - 1
                 or key[1][0] > indices.stop
-                or key[1][1:] != (self.seed, level, column)
+                or key[1][1:] != (self.seed, level, column, self.route)
             ):
                 self.release(key)
         missing = [
-            (i, self.seed, level, column)
+            (i, self.seed, level, column, self.route)
             for i in indices
-            if (art.desert, (i, self.seed, level, column)) not in self.mesh
+            if (art.desert, (i, self.seed, level, column, self.route)) not in self.mesh
         ]
         if reset or len(missing) > 1:
             self.pending = None
@@ -840,6 +873,7 @@ class Scene:
 
     def paint(self, w, me, third, settings, paused=False):
         self.seed = w["seed"]
+        self.route = w.get("route", 1)
         cam, look = self.camera(w, me, third, settings["fov"], settings.get("shake", True))
         self.eye = x, y, z = cam.position.x, cam.position.y, cam.position.z
         width, height = r.get_screen_width(), r.get_screen_height()
@@ -894,7 +928,7 @@ class Scene:
         distance = (350, 540, 760)[level]
         horizon = (920, 1536, 2180)[level]
         station = OFF
-        for num in nearby(me["z"]):
+        for num in nearby(me["z"], self.route):
             ex, ey, ez, kind = stop(num, w["seed"])
             if kind in (0, 1, 5) and abs(ez - me["z"]) < 54:
                 station = (ex, ey + 4.285, ez - self.origin, 1.48 - day)
@@ -907,7 +941,8 @@ class Scene:
             )
             _, cw, cl, *_ = MODELS[nearest["model"]]
             self.uniform(
-                "carSize", cw * 0.5, cl * 0.5, 1 if nearest["brake"] else 0.28 if nearest["lights"] else 0, 0
+                "carSize", cw * 0.5, cl * 0.5, 1 if nearest["brake"] else 0.28 if nearest["lights"] else 0,
+                1 + nearest.get("wheelie", 0) if nearest["model"] == "bike" else 0
             )
         else:
             self.uniform("carSize", -100, -100, 0, 0)
@@ -936,12 +971,17 @@ class Scene:
                 pitches[j] = c.get("tilt", 0)
                 continue
             sx, sy, sz = SLOTS[c["model"]]["lamp_1"]
-            hx, hy, hz = world(c, 0, sy - sz * sin(c["pitch"]), sz - 0.14)
+            if c["model"] == "bike":
+                bx, by, bz, yaw, pitch, roll = bike_transform(c)
+                pt = r.vector3_transform((0, sy, sz - .14), matrix(bx, by, bz-self.origin, yaw, pitch, roll))
+                hx, hy, hz = pt.x, pt.y, pt.z+self.origin
+            else:
+                hx, hy, hz = world(c, 0, sy - sz * sin(c["pitch"]), sz - 0.14)
             self.uniform(f"beams[{j}]", hx, hy, hz - self.origin, sin(c["a"]))
             self.uniform(
                 f"pairs[{j}]", sx, int("lamp_0" in c["parts"]), int("lamp_1" in c["parts"]), cos(c["a"])
             )
-            pitches[j] = c["pitch"]
+            pitches[j] = c["pitch"] + c.get("wheelie", 0)
         self.uniform("pitches", *pitches)
         cabins = sorted((c for c in w["cars"].values() if c.get("dome") and dist(c, me) < 32),
                         key=lambda c: dist(c, me))[:4]
@@ -959,7 +999,7 @@ class Scene:
         self.skins = {}
         self.opaque, self.panes, self.casters, self.decals = [], [], [], []
         driven = w["cars"].get(me["car"])
-        inside = driven if me["seat"] != ROOF else None
+        inside = driven if driven and me["seat"] != ROOF and driven["model"] != "bike" else None
         display_mirror = inside and not driven["flip"] and (self.wide_mirror or driven["gear"] < 0)
         interior = inside if not third or display_mirror else None
         own = range(0)
@@ -970,7 +1010,7 @@ class Scene:
             if key[0] is art.horizon and (key[1][0] not in far or key[1][1:] != (self.seed, column)):
                 self.release(key)
         for i in far:
-            near = (art.desert, (i, self.seed, level, column)) in self.mesh and i in indices
+            near = (art.desert, (i, self.seed, level, column, self.route)) in self.mesh and i in indices
             dz = i * 256 + 128 - z - self.origin
             if (
                 not interior
@@ -981,7 +1021,7 @@ class Scene:
             ):
                 continue
             if near:
-                self.draw(art.desert, (i, self.seed, level, column), 0, 0, i * 256, cast=False)
+                self.draw(art.desert, (i, self.seed, level, column, self.route), 0, 0, i * 256, cast=False)
             else:
                 self.draw(art.horizon, (i, self.seed, column), 0, 0, i * 256, cast=False)
             if self.res and -32 < self.focus[2] + self.origin - i * 256 < 288:
@@ -1033,10 +1073,15 @@ class Scene:
             first = q is me and not (third and me["car"])
             if first and w["items"].get(q["hold"], {}).get("slot") in customs.STICKERS:
                 continue
-            if (first and look > -0.42 and not q.get("target")) or dist(q, me) > distance:
+            riding = q["car"] and w["cars"][q["car"]]["model"] == "bike"
+            if (first and not riding and look > -0.42 and not q.get("target")) or dist(q, me) > distance:
                 continue
             wheel = None
-            if q["car"]:
+            if riding:
+                c = w["cars"][q["car"]]
+                bx, by, bz, yaw, pitch, roll = bike_transform(c)
+                root = matrix(bx, by, bz-self.origin, yaw, pitch, roll)
+            elif q["car"]:
                 c = w["cars"][q["car"]]
                 sx, sy, sz = seat_base(c["model"], q["seat"])
                 if q["seat"] == "seat_0":
@@ -1055,7 +1100,7 @@ class Scene:
                     root = r.matrix_multiply(r.matrix_scale(1.25, 1.12, 1.18), root)
                 self.draw(shadow, (0.83, 0.51), q["x"], q["y"], q["z"], q["a"])
             phase = q.get("stride", 0)
-            sit = 1.0 if q["car"] else q.get("sit", 0.0)
+            sit = 1.0 if q["car"] and not riding else q.get("sit", 0.0)
             sit = sit * sit * (3 - 2 * sit)
             duck = 1.0 if q["car"] else clamp((1.65 - q["height"]) / 0.61, 0, 1)
             held = w["items"].get(q["hold"], {})
@@ -1075,6 +1120,8 @@ class Scene:
                 pov=first,
                 weapon=(held["slot"], held.get("tilt", 0)) if gun else None,
             )
+            if riding:
+                parts = rider_pose(c, sit, sin(w["tick"] * 0.041))
             parts = list(parts)
             if q.get("wrench") and q.get("target"):
                 self.draw(art.component, ("sedan", "wrench"), *q["target"], 0, -0.29, 0, parent=root)

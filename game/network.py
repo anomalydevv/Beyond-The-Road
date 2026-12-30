@@ -14,7 +14,7 @@ from .sim import action, dist, player, remove_player, teleport
 from .storage import restore
 
 PORT = 41738
-PROTOCOL = 9
+PROTOCOL = 10
 HELLO = f"DUSTBOUND/LAN/{PROTOCOL}".encode()
 KEYS = {"gas", "brake", "left", "right", "hand", "run", "duck", "auto", "polish", "boost", "fire", "flow"}
 ACTIONS = {
@@ -166,6 +166,7 @@ class Peer:
 
 def snapshot(w, p):
     local = {k: w[k] for k in ("clock", "tick", "seed", "doors", "limit", "people", "trailers")}
+    local["route"] = w.get("route", 1)
     local["camps"] = {i: c for i, c in w.get("camps", {}).items() if dist(c, p) < 300}
     if t := w.get("tornado"):
         local["tornado"] = {k: t[k] for k in ("x", "z", "vx", "vz", "born", "side", "strength")}

@@ -9,7 +9,7 @@ from unittest.mock import patch
 from game import carry, network, sim, storage
 from game.actors import pose
 from game.interaction import attached
-from game.layout import CAPS, MODELS, world
+from game.layout import CAPS, CARS, world
 
 
 class VehicleStorage(unittest.TestCase):
@@ -19,7 +19,7 @@ class VehicleStorage(unittest.TestCase):
         self.c = w["cars"]["0"] = sim.vehicle(model, 0, 0, -55, True)
         self.p = w["people"]["0"] = sim.player("Test")
         self.p.update(x=1.8 if model == "truck" else 0,
-                      z=-55 + (2.3 if model == "truck" else MODELS[model][2] / 2 + 0.9))
+                      z=-55 + (2.3 if model == "truck" else CARS[model][2] / 2 + 0.9))
 
     def look(self, x, y, z):
         p = self.p
@@ -38,7 +38,7 @@ class VehicleStorage(unittest.TestCase):
             sim.tick(self.w, {})
 
     def test_store_close_drive_and_retrieve(self):
-        for model in MODELS:
+        for model in CARS:
             with self.subTest(model=model):
                 self.setup_car(model)
                 w, p, c = self.w, self.p, self.c

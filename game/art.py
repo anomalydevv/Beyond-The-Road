@@ -141,13 +141,13 @@ def horizon(index, seed, column):
     return desert(index, seed, -1, column)
 
 
-def desert(index, seed, detail=1, column=0):
-    for result in desert_steps(index, seed, detail, column):
+def desert(index, seed, detail=1, column=0, route=1):
+    for result in desert_steps(index, seed, detail, column, route):
         if result is not None:
             return result
 
 
-def desert_steps(index, seed, detail=1, column=0):
+def desert_steps(index, seed, detail=1, column=0, route=1):
     g = Geo()
     start = index * 256
 
@@ -171,7 +171,7 @@ def desert_steps(index, seed, detail=1, column=0):
         bands.update(range(centre - 256, centre + 257, 8))
     bands = sorted(u for u in bands if abs(u) >= 4.6 and abs(u - centre) <= 2560)
     sites = ([-178] if index == -1 else []) + [
-        stop(n, seed)[2] for n in nearby(start + 128) if start - 28 < stop(n, seed)[2] < start + 284
+        stop(n, seed)[2] for n in nearby(start + 128, route) if start - 28 < stop(n, seed)[2] < start + 284
     ]
     if sites and abs(centre) < 512 and detail >= 0:
         bands = sorted(set(bands).union({side * v for side in (-1, 1) for v in (7, *range(8, 33, 2))}))
@@ -223,7 +223,7 @@ def desert_steps(index, seed, detail=1, column=0):
         yield g
         return
     yield from landscape.roadside(g, path, detail, seed, index, scenery(index, seed))
-    for n in nearby(start + 128):
+    for n in nearby(start + 128, route):
         x, y, z, k = stop(n, seed)
         if start <= z < start + 256:
             landscape.building(g, x, y, z - start, k)

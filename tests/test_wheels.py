@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 from game import carry, network, sim, storage
 from game.interaction import attached
-from game.layout import MODELS
+from game.layout import CARS
 from game.physics import vehicle
 from game.render import Scene
 
@@ -27,7 +27,7 @@ class WheelTests(unittest.TestCase):
 
     def test_remove_rotate_and_refit_all_wheels(self):
         w, p = self.w, self.p
-        for model in MODELS:
+        for model in CARS:
             c = w["cars"]["0"] = vehicle(model, 0, 0, -55, True)
             for i in range(4):
                 slot = f"wheel_{i}"
@@ -52,7 +52,7 @@ class WheelTests(unittest.TestCase):
 
     def test_mounted_rotations_near_and_far(self):
         scene = Mock(origin=0, eye=(0, 0, 0), seed=44)
-        for model in MODELS:
+        for model in CARS:
             c = vehicle(model, 0, 0, -55, True)
             c.update(turn=0.37, spin=2.8, wheel_spin=[1, 2, 3, 4])
             for distance in (9, 65):
@@ -92,7 +92,7 @@ class WheelTests(unittest.TestCase):
         self.assertNotIn("tumble", o)
 
     def test_flat_wheel_clearance_ignores_axle_spin(self):
-        for model in MODELS:
+        for model in CARS:
             o = {"model": model, "slot": "wheel_0", "roll": math.pi / 2}
             width, radius, _ = carry.spans(model, "wheel_0")
             for tilt in (0, 0.91, math.pi / 2):

@@ -4,7 +4,9 @@ from math import cos, sin
 
 from . import customs, ragdoll, survival
 from .interaction import ray, through_wall
-from .layout import GARAGE_VENDOR, MARKETS, NAMES, carbox, dist, ground, hit, nearby, obstacles, stop
+from .layout import (
+    GARAGE_VENDOR, MARKETS, NAMES, PROFILE, body_point, cabin, carbox, dist, ground, hit, nearby, obstacles, stop,
+)
 from .mesh import BLACK, GOLD, IRON, IVORY, SILVER
 
 PRICES = {"switch": 40, "spot": 60, "jet": 290, "rocket": 120, "pistol": 100, "smg": 220, "rifle": 250}
@@ -20,7 +22,7 @@ def counter(w, p):
     x, z = GARAGE_VENDOR
     if abs(p["x"] - x) < 2.25 and 1.13 < p["z"] - z < 3.5:
         return True
-    for n in nearby(p["z"]):
+    for n in nearby(p["z"], w.get("route", 1)):
         x, _, z, k = stop(n, w["seed"])
         if k in MARKETS and abs(p["x"] - x) < 2.25 and 7.35 < p["z"] - z < 9.6:
             return True
@@ -73,6 +75,72 @@ def trade(w, p, index, gift_only=False):
     return NAMES[slot] + " alındı"
 
 
+def panel_mount(c):
+    if c["model"] == "bike":
+        return 0.135, 1.017, -0.436
+    start, _, _ = cabin(c["model"])
+    return 0.015, PROFILE[c["model"]][2] - 0.071, start + 0.405
+
+
+def panel_target(w, p):
+    """Use the whole cabin as the target, even from outside a closed door."""
+    best, score = None, 2.0
+    for key, c in w["cars"].items():
+        if dist(c, p) > 5.4 or c.get("carrier") or c["flip"]:
+            continue
+        pos = body_point(c, *panel_mount(c))
+        along, miss = ray(p, pos)
+        if not 0 < along < 4.7 or miss > 1.32 or miss + 0.13 * along >= score:
+            continue
+        if through_wall(w, p, pos):
+            continue
+        best, score = (key, pos), miss + 0.13 * along
+    return best
+
+
+def controls(w, car):
+    return [key for key, o in w["items"].items()
+            if o["slot"] == "switch" and tuple(o.get("weld", ())[:2]) == ("cars", car)]
+
+
+def drive_switch(w, p):
+    choices = controls(w, p["car"])
+    if not choices:
+        return None
+    wired = {obj["control"] for obj in w["items"].values() if obj.get("control") and obj.get("weld")}
+    return min(choices, key=lambda i: (i not in wired, not w["items"][i].get("panel"), dist(w["items"][i], p)))
+
+
+def panel_error(w, target):
+    if not target:
+        return "Ön panele veya sürücü kapısına bak"
+    key, _ = target
+    c = w["cars"][key]
+    if abs(c["speed"]) > 0.5:
+        return "Önce aracı durdur"
+    if any(w["items"][k].get("panel") for k in controls(w, key)):
+        return "Ön panel dolu • Z ile mevcut şalteri sök"
+    return ""
+
+
+def fit_switch(w, p):
+    from .carry import welded
+
+    target = panel_target(w, p)
+    if reason := panel_error(w, target):
+        return reason
+    key, _ = target
+    c = w["cars"][key]
+    obj = w["items"][p["hold"]]
+    for field in ("snapped", "swing", "swing_angle", "vx", "vy", "vz", "spin", "roll"):
+        obj.pop(field, None)
+    obj.update(panel=True, on=False, weld=("cars", key, *panel_mount(c), 0, 0))
+    w["moving"].pop(p["hold"], None)
+    p.update(hold="", snap=False, drag="", drag_car=None)
+    welded(w)
+    return "Şalter takıldı • Anahtarla bağlantı kur"
+
+
 def target(w, p):
     best = None
     score = 10
@@ -82,7 +150,7 @@ def target(w, p):
         d, miss = ray(p, (o["x"], o["y"], o["z"]))
         if (
             0 < d < 4.8
-            and miss < 0.18 + d * 0.032
+            and miss < (0.38 if o.get("panel") else 0.18) + d * 0.032
             and miss + d * 0.022 < score
             and not through_wall(w, p, (o["x"], o["y"], o["z"]))
         ):
@@ -102,6 +170,10 @@ def disconnect(w, key):
             other.pop("control", None)
             other["active"] = False
         o["on"] = False
+        o.pop("panel", None)
+        for p in w["people"].values():
+            if p.get("source") == key:
+                p["source"] = ""
     o.pop("control", None)
     o["active"] = False
 

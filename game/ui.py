@@ -126,7 +126,7 @@ def outlines(w, p, cam, origin, scale):
         width, length = MODELS[m][1:3]
         f, _e, roof = cabin(m)
         rake, back, waist, span = DIMENSIONS[m]
-        rad = 0.49 if m == "truck" else 0.36
+        rad = 0.49 if m == "truck" else 0.32 if m == "bike" else 0.36
         if k == "wheel":
             vertices = [
                 (0, rad * math.cos(n * math.pi / 12), rad * math.sin(n * math.pi / 12)) for n in range(24)
@@ -542,7 +542,7 @@ class UI:
 
         marker(0, 0, "Garaj", PAPER, -1)
         marker(*GARAGE_VENDOR, "Satıcı", AMBER, 1)
-        for n in nearby(focus["z"]):
+        for n in nearby(focus["z"], w.get("route", 1)):
             x, _, z, k = stop(n, w["seed"])
             camp = w.get("camps", {}).get(str(n))
             hostile = camp and camp["members"]
@@ -602,6 +602,62 @@ class UI:
             2,
             maxw=232,
         )
+
+    def circuits(self, w, p, cam, origin, target):
+        """Overlay the circuits through the bodywork while the wrench is out."""
+        eye, focus = cam.position, cam.target
+
+        def project(pos):
+            x, y, z = pos
+            z -= origin
+            depth = ((x-eye.x)*(focus.x-eye.x) + (y-eye.y)*(focus.y-eye.y) + (z-eye.z)*(focus.z-eye.z))
+            if depth < 0.06:
+                return None
+            xy = r.get_world_to_screen((x, y, z), cam)
+            return ((xy.x - self.x) / self.s, (xy.y - self.y) / self.s)
+
+        def pin(pt, color):
+            x, y = pt
+            self.circle(x, y, 8, INK)
+            self.circle(x, y, 5, color)
+
+        def wire(a, b, color, dashed=False):
+            if not a or not b:
+                return
+            x, y = a
+            dx, dy = b[0]-x, b[1]-y
+            count = min(90, max(1, int(math.hypot(dx, dy) / 15))) if dashed else 1
+            for j in range(count):
+                u, v = j/count, (j + (0.61 if dashed else 1))/count
+                line = x+u*dx, y+u*dy, x+v*dx, y+v*dy
+                self.line(*line, 5, INK)
+                self.line(*line, 2.5, color)
+            pin(a, color)
+            pin(b, color)
+
+        if not p.get("wrench"):
+            if target:
+                point = project(target[1])
+                if point:
+                    pin(point, MINT)
+            return
+        points = {}
+        for key, obj in w["items"].items():
+            if obj.get("weld") and dist(p, obj) < 36 and (obj["slot"] in devices.DEVICES or obj["slot"] == "switch"):
+                points[key] = project((obj["x"], obj["y"], obj["z"]))
+        src = p.get("source")
+        for key, pt in points.items():
+            obj = w["items"][key]
+            if obj.get("control"):
+                wire(points.get(obj["control"]), pt, MINT if obj.get("active") else 0x64CEFF)
+            if pt and (key == src or key == target or obj.get("panel")):
+                pin(pt, AMBER if key in (src, target) else MINT)
+        if src in points and target != src and w["items"].get(target, {}).get("slot") != "switch":
+            # Keep the pending wire visible when the selected switch is behind the camera.
+            start = points[src] or (640, 705)
+            end = points.get(target) or (640, 360)
+            obj = w["items"].get(target, {})
+            wire(start, end, DANGER if obj.get("control") == src else AMBER, True)
 
     def hud(self, w, p, cam, origin, config, guide, third, map_open=False):
         def key(k):
@@ -719,6 +775,13 @@ class UI:
                 if status:
                     self.rect(970, 557, 282, 33, INK, 211)
                     self.text("  •  ".join(status), 1235, 563, 18, AMBER, 2, 1, maxw=248)
+            if driver and (switch := devices.drive_switch(w, p)):
+                obj = w["items"][switch]
+                count = len(devices.linked(w, switch))
+                state = ("Açık" if obj.get("on") else "Kapalı") if count else "Bağlantı yok"
+                self.rect(970, 515, 282, 35, INK, 219)
+                self.text(f"{key('power')}   Şalter   •   {state}   ({count})", 985, 520, 20,
+                          MINT if obj.get("on") else AMBER, 2, maxw=250)
             if driver and not config["auto"]:
                 tip = driving_tip(c, key, guide)
                 if tip:
@@ -740,6 +803,7 @@ class UI:
                     title += f"  V{c['cylinders']}"
                 self.text(f"{title}    {c['rpm']:.0f} d/d", 42, 592, 21, PAPER, 2, maxw=436)
                 self.text(
+                    f"{key('gas')} + {key('duck')}   Ön kaldır   •   Frenle indir" if c["model"] == "bike" else
                     f"Motor %{c['health']:.0f}    Uyum %{100 * efficiency(c):.0f}    {key('mirror')} Ayna"
                     + (f"    {key('dome')} Kabin lambası" if p["seat"] != ROOF else ""),
                     42,
@@ -777,6 +841,9 @@ class UI:
                         )
             elif driver:
                 note = haul.driver_tip(w, c, key("secure"))
+                if c["model"] == "bike" and not note:
+                    note = ("Ön havada   •   Frenle indir" if c.get("wheelie", 0) > 0.09
+                            else f"{key('gas')} + {key('duck')}   Ön kaldır")
             if note:
                 self.rect(507, 635, 346, 40, INK, 218)
                 self.text(note, 680, 643, 21, MINT, 2, 0.5, maxw=326)
@@ -872,11 +939,13 @@ class UI:
             self.text(title, 640, 593, 24, AMBER, 1, 0.5)
             self.text(f"{instruction}     {key('drop')}   Bırak", 640, 630, 20, PAPER, 1, 0.5, maxw=495)
             return
-        elif not p["hold"] and not p["car"] and abs(p["x"]) < 18 and -24 < p["z"] < 14 and w["tick"] < 1500:
+        elif not p["hold"] and not p["car"] and abs(p["x"]) < 18 and -24 < p["z"] < 14 and not p.get("wrench") and w["tick"] < 1500:
             self.rect(26, 599, 398, 36, INK, 221)
             self.text("Satıcı   •   Garaj çıkışının sağında", 40, 605, 20, AMBER, 1)
         if p.get("wrench") or not p["hold"]:
             selected = devices.target(w, p)
+            if p.get("wrench"):
+                self.circuits(w, p, cam, origin, selected)
             obj = w["items"].get(selected, {})
             if p.get("wrench") or obj.get("slot") == "switch":
                 self.circle(640, 360, 4, AMBER)
@@ -889,20 +958,35 @@ class UI:
                 else:
                     tip = key("wrench") + "   Anahtarı kaldır"
                     detail = "Şaltere bak ve " + key("use") + " ile seç"
-                    if p.get("source"):
+                    if p.get("source") and not obj:
+                        detail = "Şalter seçili • Cihaza bak"
+                    elif p.get("source"):
                         detail = (
                             key("use")
                             + "   "
                             + (NAMES.get(obj.get("slot"), "Cihaz"))
                             + (" • Bağlantıyı sök" if obj.get("control") == p["source"] else " • Bağla")
                         )
-                self.rect(385, 404, 510, 71, INK, 223)
-                self.text(tip, 640, 411, 22, AMBER, 1, 0.5)
-                self.text(detail, 640, 442, 19, PAPER, 1, 0.5, maxw=485)
+                y = 566 if p.get("wrench") else 404
+                self.rect(385, y, 510, 71, INK, 223)
+                self.text(tip, 640, y + 7, 22, AMBER, 1, 0.5)
+                self.text(detail, 640, y + 38, 19, PAPER, 1, 0.5, maxw=485)
                 return
         if p["hold"]:
             item = w["items"][p["hold"]]
-            if p.get("snap") or item["slot"] in devices.DEVICES or item["slot"] == "switch":
+            if item["slot"] == "switch":
+                mount = devices.panel_target(w, p)
+                reason = devices.panel_error(w, mount)
+                if not reason:
+                    self.circuits(w, p, cam, origin, mount)
+                self.circle(640, 360, 3, PAPER if reason else MINT)
+                self.rect(341, 553, 598, 83, INK, 221)
+                tip = reason or key("use") + "   Ön panele tak"
+                self.text(tip, 640, 561, 24, AMBER if reason else MINT, 2, 0.5, maxw=570)
+                self.text(f"{key('weld')}  Serbest kaynak     {key('wrench')}  Anahtar     {key('power')}  Sürüşte aç / kapat",
+                          640, 600, 19, PAPER, 1, 0.5)
+                return
+            if p.get("snap") or item["slot"] in devices.DEVICES:
                 note = (
                     ("Yüzeye hizalı" if item.get("snapped") else "Yüzey ara") if p.get("snap") else "Serbest"
                 )
@@ -1007,7 +1091,7 @@ class UI:
                 ok = c[k] > 0.2
             else:
                 have = sum(part(s) == k for s in c["parts"])
-                need = 4 if k == "wheel" else 1
+                need = (2 if c["model"] == "bike" else 4) if k == "wheel" else 1
                 ok = "seat_0" in c["parts"] if k == "seat" else have >= need
                 value = f"{have}/{need}" if k == "wheel" else "Hazır" if ok else "Eksik"
             name = NAMES[k]

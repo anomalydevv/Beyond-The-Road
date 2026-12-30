@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from game import customs, devices, network, physics, ragdoll, sim, storage, survival
 from game.interaction import attached
-from game.layout import GARAGE_VENDOR, MODELS, ROOF
+from game.layout import GARAGE_VENDOR, CARS, ROOF
 
 
 def point_at(p, c, slot):
@@ -47,7 +47,7 @@ class StickerTests(unittest.TestCase):
         w, p = self.w, self.p
         self.assertEqual({f.stem for f in Path("assets").glob("*.png")}, set(customs.PHOTOS))
         self.assertTrue(set(customs.STICKERS) <= devices.PRICES.keys())
-        for j, model in enumerate(MODELS):
+        for j, model in enumerate(CARS):
             c = w["cars"]["0"] = physics.vehicle(model, 0, 0, -75, True)
             p["cash"] = 250
             for i, panel in enumerate(("hood", "door_0", "door_1")):

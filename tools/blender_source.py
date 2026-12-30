@@ -14,6 +14,7 @@ from game.actors import person
 from game.art import chassis, component, desert, door_geo, garage
 from game.landscape import building
 from game.layout import (
+    CARS,
     FLUIDS,
     HATCH,
     LEAVES,
@@ -131,7 +132,7 @@ for k in LEAVES:
     pivot = -LEAVES[k][2] / 2 if k != "drawer" else 0.0
     add(salon, k, door_geo(k), (x, 0, z), (pivot, 0, 0))
 
-for j, m in enumerate(SLOTS):
+for j, m in enumerate(CARS):
     c = group(f"0{j + 2} / {MODELS[m][0]}")
     body = add(c, m, chassis(m), ((j - 2) * 3.05, 0, -4.98))
     parts = {}

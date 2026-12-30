@@ -111,6 +111,7 @@ def new_world(seed, limit=1, m="truck"):
         "hinges": {},
         "trailers": {"1": haul.trailer(seed), "2": haul.transporter(seed)},
         "visited": [],
+        "route": 1,
         "zombies": {},
         "camps": {},
         "roster": {},
@@ -176,7 +177,7 @@ def test_supply(w, p, choice):
                 return "Mahmut çıkartmalı Poyraz hazır"
             if armed:
                 switch = item(w, "switch", choice, (x, c["y"], z))
-                w["items"][switch]["weld"] = ("cars", cid, 0, 1.425, 0.48, 0, 0)
+                w["items"][switch].update(panel=True, weld=("cars", cid, *devices.panel_mount(c), 0, 0))
                 c["roof_rockets"] = []
                 for side in (-1, 1):
                     rocket = item(w, "rocket", choice, (x, c["y"], z))
@@ -191,20 +192,23 @@ def test_supply(w, p, choice):
 
 
 def scatter_parts(w, n, c, rng, wreck):
-    panels = [s for s in c["parts"] if part(s) in ("door", "hood", "glass", "rear", "trunk")]
-    lost = rng.sample(panels, rng.randint(1, 3))
-    if wreck:
-        lost.extend(("battery", "motor", "wheel_0"))
-    elif rng.random() < 0.62:
-        lost.append(rng.choice(("motor", "battery", "wheel_0", "radiator")))
+    if c["model"] == "bike":
+        lost = ["battery", rng.choice(("wheel_0", "wheel_1")), rng.choice(("lamp_0", "motor", "seat_0"))]
+    else:
+        panels = [s for s in c["parts"] if part(s) in ("door", "hood", "glass", "rear", "trunk")]
+        lost = rng.sample(panels, 4 if wreck else rng.randint(3, 4))
+        lost += rng.sample(["motor", "battery", "radiator"], 3 if wreck else 2)
+        lost += rng.sample([f"wheel_{i}" for i in range(4)], 3 if wreck else 2)
+        if not wreck:
+            lost.append(rng.choice(("seat_0", "lamp_0", "lamp_1")))
     # Keep the set reachable from the original stop, clear of doors and pumps.
     outside = -1 if n % 2 else 1
     spots = [(3.6, -4.6), (-3.7, -6.8), (7.5, 2.2), (8.7, 9.6),
-             (1.4, -10.6), (6.7, -8.9), (10.8, -3.1)]
+             (1.4, -10.6), (6.7, -8.9), (10.8, -3.1), (0.2, -5.1), (4.1, -8.3), (-1.7, -9.1)]
     rng.shuffle(spots)
     if stop(n, w["seed"])[3] in HOUSES:
         spots[0] = (-1.46 * outside, 10.3)
-    for slot, (u, v) in zip(lost, spots):
+    for slot, (u, v) in zip(lost, spots[:len(lost)], strict=True):
         x, z = c["x"] + outside*u, c["z"] + v
         key = item(w, slot, c["model"], (x, ground(x, z, w["seed"]), z))
         obj = w["items"][key]
@@ -232,16 +236,29 @@ def populate(w, n):
     sports = garage.randrange(100)
     if n >= 3 and kind not in (0, 2, 4) and sports < 5:
         m = "poyraz" if sports == 0 else "sport"
+    elif n > 1 and 5 <= sports < 16 and kind not in (0, 2):
+        m = "bike"
     special = m in ("sport", "poyraz")
-    if special or abs(n) == 1 or kind == 2 or (kind not in (0, 4) and garage.random() < 0.36):
+    if special or m == "bike" or abs(n) == 1 or kind == 2 or (kind not in (0, 4) and garage.random() < 0.36):
         c = vehicle(m, x, y, z, True)
-        if special:
+        if m == "bike":
+            c["rust"] = {s: 0.12 for s in ("body", *c["parts"])}
+        elif special:
             survival.spawn(w, n, x, z, rng, champion=True)
             c["rust"] = {s: 0.12 for s in ("body", *c["parts"])}
         else:
             c.update(fuel=garage.uniform(1, 6), health=garage.randint(44, 80))
         scatter_parts(w, n, c, garage, kind == 2)
         w["cars"][str(n)] = c
+
+    if n == 1:
+        # The first station always has one recoverable bike beside the pump.
+        bike = w["cars"]["r4"] = vehicle("bike", x+3.1, y, z-2.5, True)
+        bike.update(fuel=6.0, rust={s: 0.0 for s in ("body", *bike["parts"])})
+        for slot, dx, dz in (("wheel_0", 2, -5.3), ("battery", 4.9, -3.4)):
+            bike["parts"].remove(slot)
+            key = item(w, slot, "bike", (x+dx, ground(x+dx, z+dz, w["seed"]), z+dz))
+            w["items"][key].update(salvage="r4", rust=0, roll=pi/2 if slot == "wheel_0" else 0)
 
     if kind in (1, 2, 4) and rng.random() < 0.19:
         supplies.append(rng.choice([*customs.SPRAYS, *customs.DECALS]))
@@ -250,7 +267,7 @@ def populate(w, n):
         if kind in HOUSES:
             xx, zz = x + 1.51, z + 8.1 + i * 1.52
         slot = "fuel" if supply == "diesel" else supply
-        model = "truck" if slot in ("wheel_0", "motor") and rng.random() < 0.5 else m
+        model = "truck" if slot in ("wheel_0", "motor") and rng.random() < 0.5 else "sedan" if m == "bike" else m
         ident = item(w, slot, model, (xx, ground(xx, zz, w["seed"]), zz))
         obj = w["items"][ident]
         if slot in FLUIDS:
@@ -377,7 +394,7 @@ def aim(w, p):
             lid = service_lid(c["model"], k)
             if lid == "trunk" and longitudinal < 0:
                 continue
-            if lid == "hood" and k in ("motor", "battery", "radiator", "hood", "lamp", "glass") and longitudinal > 0.41:
+            if lid == "hood" and k in ("motor", "battery", "radiator", "hood", "lamp", "glass") and longitudinal > 0.41 and c["model"] != "bike":
                 continue
             if (
                 k in ("motor", "battery", "radiator")
@@ -460,7 +477,7 @@ def hint(w, p):
 
 
 def passage(c, p, x, z, key):
-    if not p or c["flip"]:
+    if not p or c["flip"] or c["model"] == "bike":
         return False
     inside = p.get("cabin") == key
     if not inside and (p["height"] > 1.22 or abs(c["speed"]) > 1):
@@ -514,6 +531,9 @@ def enter(w, p, i, s=""):
     seat = s if s in seats else ROOF if armed and ROOF in seats else seats[0]
     p.update(drag="", drag_car=None, grip=0, snap=False, brake_grip=0)
     p.update(last_car=i, car=i, seat=seat, a=c["a"], look=0.0, cabin="", vy=0, stride=0, gait=0)
+    if c["model"] == "bike":
+        p.update(sit=0.0, look=-0.07)
+        return tell(p, "Yelkovan R4 • Gaz verirken eğilme tuşuyla ön kaldır")
     tell(p, "Çatı koltuğu" if seat == ROOF else "Sürücü koltuğu" if seat == "seat_0" else "Yolcu koltuğu")
 
 
@@ -547,6 +567,8 @@ def action(w, p, act, value=0):
         if not p["car"] or p["seat"] == ROOF:
             return tell(p, "Kabin lambası için içeride otur")
         c = w["cars"][p["car"]]
+        if c["model"] == "bike":
+            return tell(p, "Motosiklette kabin yok")
         c["dome"] = not c.get("dome", False)
         return tell(p, "Kabin lambası açık" if c["dome"] else "Kabin lambası kapalı")
     if act == "wrench" and not p["car"]:
@@ -563,13 +585,9 @@ def action(w, p, act, value=0):
         p["snap"] = not p.get("snap")
         return tell(p, "Yüzeye hizalama açık" if p["snap"] else "Serbest taşıma")
     if act == "power" and p["car"]:
-        choices = [
-            i
-            for i, o in w["items"].items()
-            if o["slot"] == "switch" and o.get("weld") and tuple(o["weld"][:2]) == ("cars", p["car"])
-        ]
-        if choices:
-            return tell(p, devices.use(w, p, min(choices, key=lambda i: dist(w["items"][i], p))))
+        key = devices.drive_switch(w, p)
+        if key:
+            return tell(p, devices.use(w, p, key))
         return tell(p, "Araca kaynaklı şalter yok")
     if act == "use" and not p["car"] and not p["hold"]:
         key = devices.target(w, p)
@@ -641,12 +659,12 @@ def action(w, p, act, value=0):
             if p["seat"] not in ("seat_0", "seat_1"):
                 return tell(p, "Park frenine ön koltuktan ulaşabilirsin")
             c["parked"] = not c.get("parked", False)
-            p.update(brake_grip=0.42, drag_car=None, drag="")
+            p.update(brake_grip=0 if c["model"] == "bike" else 0.42, drag_car=None, drag="")
             return tell(p, "Park freni çekildi" if c["parked"] else "Park freni bırakıldı")
         if act == "enter":
             if abs(c["speed"]) > 1:
                 return tell(p, "İnmek için dur")
-            if p["seat"] == ROOF:
+            if p["seat"] == ROOF or c["model"] == "bike":
                 spot = landing(w, c, p)
                 if not spot:
                     return tell(p, "Çıkış kapalı")
@@ -707,6 +725,8 @@ def action(w, p, act, value=0):
             shift(c, 1 if act == "up" else -1)
         if act == "reset" and abs(c["speed"]) < 1:
             c.update(flip=0.0, pitch=0.0, roll=0.0, tip_time=0.0)
+            if c["model"] == "bike":
+                c.update(wheelie=0.0, lift_rate=0.0)
         return
     i = nearest(w, p)
     if act == "jump" and abs(p["vy"]) < 0.001:
@@ -746,6 +766,8 @@ def action(w, p, act, value=0):
     if p["hold"]:
         o = w["items"][p["hold"]]
         s = o["slot"]
+        if s == "switch" and act == "use":
+            return tell(p, devices.fit_switch(w, p))
         if s in survival.GUNS and act == "take":
             return survival.shoot(w, p)
         if s in survival.GUNS and act == "use":
@@ -1162,7 +1184,8 @@ def tick(w, inputs, dt=STEP):
             paper = w["items"][p["hold"]]
             if paper["slot"] == "sandpaper":
                 sand(w, p, paper)
-        p["sit"] = approach(p.get("sit", 0), float(bool(p["car"])), dt * 4)
+        mounting = p["car"] and w["cars"][p["car"]]["model"] == "bike"
+        p["sit"] = approach(p.get("sit", 0), float(bool(p["car"])), dt * (1.75 if mounting else 4))
         p["carry"] = approach(p.get("carry", 0), float(bool(p["hold"])), dt * 6)
         if p["car"]:
             c = w["cars"][p["car"]]
@@ -1225,7 +1248,7 @@ def tick(w, inputs, dt=STEP):
             if p["hold"]:
                 carry.hold(w, p, dt)
         if w["tick"] % 30 == 1:
-            for n in nearby(p["z"]):
+            for n in nearby(p["z"], w.get("route", 1)):
                 if abs(stop(n, w["seed"])[2] - p["z"]) < 330 and abs(stop(n, w["seed"])[0] - p["x"]) < 360:
                     populate(w, n)
     devices.power(w)

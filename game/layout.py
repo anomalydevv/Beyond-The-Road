@@ -4,7 +4,7 @@ from functools import lru_cache
 from math import cos, hypot, pi, sin
 from random import Random
 
-MODELS = {
+CARS = {
     # name, width, length, mass kg, peak torque, gear ratios, final drive, seat count
     "truck": ("Bozkır 630", 2.48, 8.04, 4830, 810, (5.1, 3.85, 2.92, 2.22, 1.72, 1.35, 1.08, 0.87), 4.38, 8),
     "sedan": ("Kestrel 78", 1.84, 4.55, 1240, 164, (3.6, 2.1, 1.42, 1, 0.81), 3.85, 4),
@@ -13,6 +13,10 @@ MODELS = {
     "poyraz": ("Poyraz V12", 1.96, 4.56, 1460, 635, (3.3, 2.19, 1.61, 1.28, 1.03, 0.85, 0.71), 3.6, 2),
     "sport": ("Sirok GT", 1.96, 4.56, 1390, 495, (3.48, 2.27, 1.66, 1.28, 1.03, 0.84), 3.74, 2),
     "van": ("Atlas 8", 2.1, 5.82, 2110, 264, (4.3, 2.5, 1.58, 1.1, 0.88), 4.5, 8),
+}
+MODELS = {
+    **CARS,
+    "bike": ("Yelkovan R4", 0.81, 2.13, 252, 119, (2.83, 2.14, 1.73, 1.43, 1.22, 1.04), 3.14, 1),
 }
 NAMES = {
     "switch": "Şalter",
@@ -59,7 +63,7 @@ NAMES = {
     "oil": "Motor yağı",
 }
 ENGINES = {4: (0.76, 0.76), 8: (1.0, 1.0), 12: (1.29, 1.32), 16: (1.58, 1.65)}
-FACTORY = {"poyraz": 12, "sport": 8, "truck": 8, "van": 8, "pickup": 8, "sedan": 4, "wagon": 4}
+FACTORY = {"bike": 4, "poyraz": 12, "sport": 8, "truck": 8, "van": 8, "pickup": 8, "sedan": 4, "wagon": 4}
 FLUIDS = ("fuel", "coolant", "oil")
 CAN_CAPS = {"fuel": 25, "coolant": 7, "oil": 7}
 CAPS = {"fuel": 55, "coolant": 7, "oil": 5}
@@ -188,9 +192,19 @@ def ground(x, z, seed):
     return py + (raw - py) * blend * blend * (3.0 - 2.0 * blend)
 
 
-def nearby(z):
+# Keep stop IDs and coordinates stable. The 35-slot cycle drifts against the nine
+# stop types, leaving 530–2650 m between sites without losing a service type.
+SITES = frozenset((1, 3, 4, 7, 8, 13, 15, 18, 20, 22, 25, 28, 31, 34))
+
+
+def stop_slots(z):
+    # Reserve old forecourts for saves whose players already visited them.
     i = round(-z / 530)
-    return [n for n in range(i - 2, i + 3) if n > 0]
+    return range(max(1, i - 2), i + 3)
+
+
+def nearby(z, route=1):
+    return [n for n in stop_slots(z) if n < route or n % 35 in SITES]
 
 
 def barricades(camp):
@@ -203,6 +217,7 @@ def barricades(camp):
 
 def cabin(model):
     return {
+        "bike": (-0.5, 0.48, 1.16),
         "truck": (-1.684, 1.52, 3.36),
         "poyraz": (-0.963, 1.31, 1.385),
         "sport": (-0.963, 1.31, 1.385),
@@ -216,6 +231,7 @@ def cabin(model):
 # Glass rake at the roof, height of the waist and the length of each opening.
 # These dimensions are also used by the door collision and picking code.
 PROFILE = {
+    "bike": (0, 0, 0.8, 0),
     "truck": (0.38, 0.074, 1.522, 1.278),
     "poyraz": (0.652, 0.638, 0.862, 1.681),
     "sport": (0.652, 0.638, 0.862, 1.681),
@@ -228,6 +244,13 @@ HATCH = ("wagon", "van")
 
 
 def slots(model):
+    if model == "bike":
+        return {
+            "motor": (0, 0.461, -0.045), "battery": (0, 0.623, 0.28),
+            "radiator": (0, 0.542, -0.332), "seat_0": (0, 0.804, 0.205),
+            "wheel_0": (0, 0.314, -0.717), "wheel_1": (0, 0.325, 0.717),
+            "lamp_0": (-0.129, 0.876, -0.886), "lamp_1": (0.129, 0.876, -0.886),
+        }
     _, w, l, *_, count = MODELS[model]
     h = l / 2
     start, end, roof = cabin(model)
@@ -286,8 +309,35 @@ def slots(model):
     return out
 
 
-SLOTS = {m: slots(m) for m in MODELS}
+CAR_SLOTS = {m: slots(m) for m in CARS}
+SLOTS = {**CAR_SLOTS, "bike": slots("bike")}
 ROOF = "seat_roof"
+
+
+def bike_transform(c):
+    # Pitch about the rear axle. The rear contact patch stays planted during a wheelie.
+    _, height, depth = SLOTS["bike"]["wheel_1"]
+    lift = c.get("wheelie", 0.0)
+    pitch = c["pitch"] + lift
+    roll = c["roll"] + c["flip"]
+    axle = height * cos(roll)
+    dy = axle * (cos(c["pitch"]) - cos(pitch)) + depth * (sin(pitch) - sin(c["pitch"]))
+    dz = axle * (sin(c["pitch"]) - sin(pitch)) + depth * (cos(c["pitch"]) - cos(pitch))
+    return (*world(c, 0, dy + .078 * (1 - cos(roll)), dz), c["a"], pitch, roll)
+
+
+def body_point(c, x, y, z):
+    """Match the chassis transform for mounted parts, including a lifted front wheel."""
+    if c.get("model") == "bike":
+        bx, by, bz, yaw, pitch, roll = bike_transform(c)
+    else:
+        bx, by, bz = c["x"], c["y"], c["z"]
+        yaw, pitch = c["a"], c["pitch"]
+        roll = c.get("roll", 0) + c.get("flip", 0)
+    x, y = rotate(x, y, roll)
+    y, z = rotate(y, z, pitch)
+    x, z = rotate(x, z, yaw)
+    return bx + x, by + y, bz + z
 
 
 def seat_base(model, seat):
@@ -299,6 +349,8 @@ def seat_base(model, seat):
 
 
 def required(model):
+    if model == "bike":
+        return ["motor", "battery", "wheel_0", "wheel_1", "seat_0"]
     return ["motor", "battery", "wheel_0", "wheel_1", "wheel_2", "wheel_3", "seat_0"]
 
 
@@ -369,7 +421,7 @@ def scenery(index, seed):
         offset = rng.choice((-1, 1)) * rng.uniform(9, 150)
         if abs(z + 178) < 21 and -25 < offset < 25:
             continue
-        if abs(offset) < 32 and any(abs(stop(n, seed)[2] - z) < 16 for n in nearby(z)):
+        if abs(offset) < 32 and any(abs(stop(n, seed)[2] - z) < 16 for n in stop_slots(z)):
             continue
         size = 0 if i % 5 == 0 else rng.uniform(0.32, 1.65)
         tint = rng.choice((0xBE8153, 0xB7784E, 0x99734C)) if size else 0
@@ -397,7 +449,7 @@ def landscape_colliders(section, seed):
 
 def pole_offset(z, seed):
     x = road(z, seed) + 7
-    for n in nearby(z):
+    for n in stop_slots(z):
         sx, _, sz, _ = stop(n, seed)
         if 4 < z - sz < 14 and abs(sx - x) < 6.65:
             return 5.47
@@ -412,7 +464,7 @@ def obstacles(w, z):
         for k, t in w["doors"].items():
             x, p, a, s = leaf(k, t)
             yield x, p, s, 0.12, a
-    for n in nearby(z):
+    for n in nearby(z, w.get("route", 1)):
         x, _, p, kind = stop(n, w["seed"])
         if abs(z - p) < 32:
             camp = w.get("camps", {}).get(str(n))

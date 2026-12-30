@@ -61,6 +61,8 @@ def load(slot, backup=False):
 
     w.setdefault("trailers", {"1": trailer(w["seed"])})
     w["trailers"].setdefault("2", transporter(w["seed"]))
+    # Do not strand players, buildings or parts from the denser original road.
+    w.setdefault("route", max(w.get("visited", ()), default=0) + 1)
     w.setdefault("hinges", {})
     w.setdefault("moving", {})
     w.setdefault("zombies", {})

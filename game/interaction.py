@@ -13,6 +13,7 @@ from .layout import (
     seat_base,
     service_lid,
     brake_lever,
+    body_point,
     clamp,
     dist,
     hit,
@@ -31,6 +32,12 @@ def label(obj):
             return "Boş bidon"
         name = "Motorin" if obj.get("diesel") else NAMES[slot]
         return f"{name} • {obj.get('amount', 0):.1f} L"
+    if obj.get("model") == "bike" and slot in SLOTS["bike"]:
+        return {
+            "wheel_0": "R4 ön tekerlek", "wheel_1": "R4 arka tekerlek",
+            "seat_0": "R4 sele", "battery": "R4 akü", "motor": "R4 motor",
+            "lamp_0": "R4 sol far", "lamp_1": "R4 sağ far", "radiator": "R4 radyatör",
+        }[slot]
     if slot == "motor":
         cylinders = obj.get("cylinders", FACTORY[obj["model"]])
         prefix = {"truck": "Çekici ", "pickup": "Kamyonet "}.get(obj["model"], "") if cylinders == 8 else ""
@@ -43,6 +50,8 @@ def label(obj):
 def anchor(c, s):
     m = c["model"]
     k = part(s)
+    if m == "bike" and k == "fuel":
+        return 0, 1.033, -0.16
     if k == "fuel":
         w, l = MODELS[m][1:3]
         return (w / 2, 0.785, l / 2 - 0.414) if m != "truck" else (1.291, 0.917, 1.04)
@@ -65,6 +74,8 @@ def anchor(c, s):
 
 
 def seat_eye(c, seat, look=0):
+    if c["model"] == "bike":
+        return body_point(c, 0, 1.555 - 0.089 * clamp(c["speed"] / 34, 0, 1), -0.231)
     sx, sy, sz = seat_base(c["model"], seat)
     # Lean away from the headrest when looking down at the centre console.
     if seat != ROOF:
@@ -76,7 +87,7 @@ def seat_eye(c, seat, look=0):
 
 def cabin_target(c, p):
     """Sample the leaf across its width and window from the actual eye point."""
-    if p.get("seat") == ROOF or p.get("hold"):
+    if c["model"] == "bike" or p.get("seat") == ROOF or p.get("hold"):
         return None
     view = p
     if p["car"]:
@@ -120,10 +131,7 @@ def cabin_target(c, p):
 
 def attached(c, s):
     """Follow body pitch and roll on banks, matching the mesh matrix."""
-    x, y, z = anchor(c, s)
-    x, y = rotate(x, y, c["roll"])
-    y, z = rotate(y, z, c["pitch"])
-    return world(c, x, y, z)
+    return body_point(c, *anchor(c, s))
 
 
 def fits(c, o):
@@ -131,13 +139,17 @@ def fits(c, o):
     k = part(s)
     if k in FLUIDS:
         return FLUIDS if o.get("amount") == 0 else [k]
+    if (c["model"] == "bike") != (o["model"] == "bike"):
+        return []
     if k in ("hood", "trunk", "glass", "rear", "door") and c["model"] != o["model"]:
         return []
     if k == "wheel" and (c["model"] == "truck") != (o["model"] == "truck"):
         return []
+    if c["model"] == "bike" and k in ("wheel", "lamp"):
+        return [s] if s in SLOTS["bike"] and s not in c["parts"] else []
     if k in ("wheel", "lamp", "seat"):
         choices = [u for u in SLOTS[c["model"]] if part(u) == k and u not in c["parts"]]
-        if k == "seat" and ROOF not in c["parts"]:
+        if k == "seat" and c["model"] != "bike" and ROOF not in c["parts"]:
             choices.append(ROOF)
         return choices
     if s in SLOTS[c["model"]] and s not in c["parts"]:
@@ -188,10 +200,10 @@ def sockets(w, p, o):
                 reason = "Önce arka motor kapağını aç" if lid == "trunk" else "Önce kaputu aç"
             elif k == "fuel" and o.get("amount", 0) > 0 and c.get("diesel", False) != o.get("diesel", False):
                 reason = "Motorin gerekli" if c.get("diesel") else "Benzin gerekli"
-            elif k in ("door", "wheel", "fuel") and u * a < 0.03:
+            elif c["model"] != "bike" and k in ("door", "wheel", "fuel") and u * a < 0.03:
                 reason = "Aracın diğer tarafına geç"
             elif (
-                k in ("lamp", "hood", "glass", "motor", "radiator", "battery", "coolant", "oil") and lid == "hood" and v > 0.15
+                k in ("lamp", "hood", "glass", "motor", "radiator", "battery", "coolant", "oil") and lid == "hood" and v > 0.15 and c["model"] != "bike"
             ):
                 reason = "Aracın önüne geç"
             elif (k in ("trunk", "rear") or lid == "trunk") and v < 0:
