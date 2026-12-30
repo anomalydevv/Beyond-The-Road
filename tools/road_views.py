@@ -6,17 +6,17 @@ from pathlib import Path
 
 import pyray as r
 
-from game import haul, weather
-from game.layout import ground, world
-from game.physics import vehicle
+from game import devices, haul, sim, weather
+from game.layout import ROOF, ground, stop, world
+from game.interaction import attached
+from game.physics import STEP, step_car, vehicle
 from game.render import Scene
 from game.sim import new_world, player
 from game.ui import UI, defaults
 
 
-def run(width):
-    root = Path("preview")
-    root.mkdir(exist_ok=True)
+def run(width, root=Path("preview")):
+    root.mkdir(exist_ok=True, parents=True)
     w = new_world(44)
     p = w["people"]["0"] = player("Test")
     w["items"].clear()
@@ -45,8 +45,12 @@ def run(width):
         if hud:
             ui.hud(w, p, cam, scene.origin, cfg, False, third, chart)
         r.rl_draw_render_batch_active()
-        r.take_screenshot(str(root / ("view_" + name + str(width) + ".png")))
+        path = root / f"view_{name}{width}.png"
+        previous = path.stat().st_mtime_ns if path.exists() else None
+        r.take_screenshot(str(path))
         r.end_drawing()
+        if path.stat().st_mtime_ns == previous or not path.stat().st_size:
+            raise OSError(f"Görüntü kaydedilemedi • {path}")
 
     try:
         c = w["cars"]["0"] = vehicle("sport", 0, 0, -65, True)
@@ -86,13 +90,25 @@ def run(width):
         view("open", (-4.62, 2.26, -70.91), (0, 0.9, -65.35))
         c["open"] = {}
         t = w["trailers"]["2"]
-        x, y, z = world(t, 2.35, 0, 12.95)
-        c.update(x=x, y=ground(x, z, w["seed"]), z=z, speed=0, a=-0.28)
-        p.update(car="0", seat="seat_0", x=x, y=c["y"], z=z, a=c["a"], look=0.0)
+        x, _, z = world(t, 0, 0, 14)
+        c.update(x=x, y=ground(x, z, w["seed"]), z=z, speed=0, a=t["a"], gear=1)
+        p.update(car="", seat="", x=x + 2.5, y=c["y"], z=t["z"] + 6, a=0, look=0.0)
+        haul.cargo_action(w, p, False)
+        assert t["ramp"]
+        p.update(car="0", seat="seat_0", x=x, z=z)
         cfg["fov"] = 66
         view("loading", hud=True, third=True)
+        ramp_view = False
+        for _ in range(600):
+            step_car(w, c, {"gas"} if c["z"] - t["z"] > 1.8 else {"hand"}, STEP)
+            if not ramp_view and c["z"] - t["z"] <= 8:
+                ramp_view = True
+                view("ramp", (x + 8, t["y"] + 3, t["z"] + 14), (x, t["y"] + 1.5, t["z"] + 7))
+                p.update(car="0", seat="seat_0", a=0, look=0)
         print(haul.cargo_action(w, p, True))
-        view("loaded", hud=True)
+        assert t["vehicle"] == "0"
+        view("loaded", (x + 1, t["y"] + 3, t["z"] + 12), (x, t["y"] + 2, t["z"]))
+        w["trailers"]["2"] = t = haul.transporter(w["seed"])
         car = w["cars"]["0"] = vehicle("truck", 0, 0, -65, True)
         car.update(running=True, gear=1)
         p.update(car="0", seat="seat_0", a=0, look=0, x=0, y=0, z=-65)
@@ -125,6 +141,80 @@ def run(width):
 
             assert sample(r.WHITE) == sample(r.BLACK), "Previous frame visible through glass"
             print("Scaled cockpit redraw OK")
+        cfg.update(detail=1, fov=66)
+        w = new_world(44, 2)
+        p = w["people"]["0"] = player("Yolcu")
+        w["items"].clear()
+        c = w["cars"]["0"] = vehicle("sedan", 0, 0, -90, True)
+        c["parts"].append(ROOF)
+        c["rust"] = {s: 0.0 for s in c["parts"] + ["body"]}
+        x, y, z = attached(c, "fuel")
+        p.update(x=x+1.5, z=z, a=-math.pi/2, look=math.atan2(y-1.65, 1.5))
+        p.update(hold=sim.item(w, "fuel", "sedan", (x+1, 1, z)), dose=4)
+        sim.action(w, p, "fill")
+        for _ in range(44):
+            sim.tick(w, {"0": ["flow"]})
+        assert p["pour"] and p["poured"] > 2
+        view("dolum", hud=True)
+        sim.tick(w, {})
+        sim.action(w, p, "drop")
+        sim.test_supply(w, p, "rifle")
+        sim.enter(w, p, "0", ROOF)
+        p.update(a=-0.44, look=-0.08)
+        for _ in range(97):
+            sim.tick(w, {})
+        q = w["people"]["1"] = player("Sürücü")
+        p, passenger = q, p
+        view("cati", (3.33, 2.41, -93.35), (0, 1.4, -90), hud=False)
+        del w["people"]["1"]
+        p = passenger
+        w["tick"] = round((weather.front(44, 0)[0]+58)*60)
+        sim.test_supply(w, p, "tornado")
+        for _ in range(240):
+            sim.tick(w, {})
+        t = w["tornado"]
+        p.update(a=math.atan2(t["x"]-p["x"], p["z"]-t["z"]), look=0.21)
+        sim.tick(w, {})
+        view("hortum", hud=True)
+        w.pop("tornado")
+        w["tick"] = (363+44%14+28)*60
+        p.update(a=0, look=0)
+        sim.tick(w, {})
+        view("kum_firtinasi", hud=True)
+        w["tick"] = 0
+        x, y, z, _ = stop(3, w["seed"])
+        sim.populate(w, 3)
+        c.update(x=x+13, y=y, z=z-5)
+        p.update(a=-1.92, look=-0.115)
+        for _ in range(10):
+            sim.tick(w, {})
+        view("kabile", hud=True)
+        w["items"].pop(p["hold"])
+        p.update(hold="", car="", seat="", grip=0, carry=0)
+        p.pop("target", None)
+        view("kamp", (x+4, y+2.9, z-10), (x-3, y+1.3, z-1))
+        w = new_world(44, 2)
+        p = w["people"]["0"] = player("Test")
+        w.update(clock=11.5, tick=2000)
+        cfg.update(fov=54, detail=2)
+        view("satici", (8.1, 1.65, -15.2), (9.5, 1.44, -20.5))
+        p.update(x=9.5, z=-18.25)
+        devices.trade(w, p, tuple(devices.PRICES).index("mahmut"))
+        c = w["cars"]["0"] = vehicle("poyraz", 0, 0, -65, True)
+        c.update(paint="bluecan")
+        c["rust"] = {s: 0 for s in ("body", *c["parts"])}
+        view("onizleme", (0.55, 1.65, -68.25), attached(c, "hood"), hud=True)
+        assert not c.get("stickers")
+        sim.action(w, p, "use")
+        assert c["stickers"]["hood"] == "mahmut"
+        cfg.update(fov=40)
+        view("mahmut", (-2.38, 3.12, -69.61), (0, 0.58, -65.91))
+        view("kaput", (-0.36, 2.86, -67.92), (0, 0.74, -66.76))
+        c = w["cars"]["0"] = vehicle("sedan", 0, 0, -65, True)
+        c.update(paint="redcan", stickers={"hood": "mahmut", "door_0": "spor", "door_2": "ekip"})
+        c["rust"] = {s: 0 for s in ("body", *c["parts"])}
+        view("kestrel", (-1.86, 3.45, -69.60), (0, 0.73, -66.08))
+        view("kapi_foto", (-3.32, 0.92, -65), (0, 0.83, -65))
     finally:
         scene.clear()
         ui.close()
@@ -136,6 +226,6 @@ if __name__ == "__main__":
     r.set_config_flags(r.FLAG_WINDOW_HIDDEN | r.FLAG_MSAA_4X_HINT)
     r.init_window(width, width * 9 // 16, "Dustbound QA")
     try:
-        run(width)
+        run(width, Path(sys.argv[2]) if len(sys.argv) > 2 else Path("preview"))
     finally:
         r.close_window()

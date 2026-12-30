@@ -5,7 +5,7 @@ from math import cos, sin
 from random import Random
 from typing import NamedTuple
 
-from .layout import clamp
+from .layout import biome, clamp
 
 
 class Conditions(NamedTuple):
@@ -70,3 +70,12 @@ def conditions(seed, tick):
 
 def sheltered(x, z):
     return abs(x) < 17.95 and abs(z) < 12.95
+
+
+def dust(seed, tick, x, z):
+    # A dry front after the rain has passed, fading at the desert boundaries.
+    t = (tick / 60) % 480 - (363 + seed % 14)
+    if not 0 < t < 72 or biome(z) or sheltered(x, z):
+        return 0
+    edge = (160 - z) % 800
+    return ease(t / 15) * ease((72 - t) / 19) * ease(min(edge, 800 - edge) / 60)

@@ -3,7 +3,7 @@
 from math import cos, pi, sin
 from random import Random
 
-from .layout import MARKETS
+from .layout import FURNITURE, HOUSES, MARKETS, biome, pole_offset
 from .mesh import BLACK, GOLD, IRON, IVORY, RUBBER, SILVER, WHITE
 
 
@@ -127,6 +127,14 @@ def cactus(g, rng, x, y, z, detailed):
             )
 
 
+def pine(g, x, y, z, height, snowy):
+    g.rod((x, y, z), (x, y + height, z), 0.23, 0x573F2D, 6)
+    for j in range(3):
+        base = y + height * (0.2 + j * 0.21)
+        color = 0xEDF5FF if snowy and j else (0x20483C, 0x295F4B, 0x38735C)[j]
+        g.rod((x, base, z), (x, base + height * 0.45, z), height * (0.32 - j * 0.06), color, 7, 255, 0.01)
+
+
 def wilderness(g, path, seed, index, column):
     for tile in range(column - 1, column + 2):
         rng = Random(seed + index * 1337 + tile * 70139)
@@ -138,7 +146,11 @@ def wilderness(g, path, seed, index, column):
             if i % 4:
                 rock(g, rng, x, y, z, rng.uniform(0.23, 1.34), 0xB2754D)
             else:
-                cactus(g, rng, x, y, z, abs(tile - column) == 0)
+                region = biome(index * 256 + z)
+                if region:
+                    pine(g, x, y, z, 4 + i % 5, region == 2)
+                else:
+                    cactus(g, rng, x, y, z, abs(tile - column) == 0)
 
 
 def scrub(g, x, y, z, s):
@@ -162,7 +174,7 @@ def roadside(g, path, detail, seed, index, scenery):
 
     def pole(i):
         z = i * 38
-        x, y, d = path(z, 7, 0)
+        x, y, d = path(z, pole_offset(z, seed), 0)
         return x + (0 if i % 3 == 0 else sin(i * 7.44) * 1.35), y + 8, d
 
     for i in range(-(-start // 38), -(-(start + 256) // 38)):
@@ -170,7 +182,7 @@ def roadside(g, path, detail, seed, index, scenery):
         if i >= 0:
             continue
         x, y, z = pole(i)
-        base = path(i * 38, 7, -0.17)
+        base = path(i * 38, pole_offset(i * 38, seed), -0.17)
         R(base, (x, y, z), 0.154, 0x684832, 7, 242, 0.084)
         B(x, y - 0.45, z, 2.85, 0.14, 0.16, 0x775137, 242)
         for j in (-1, 1):
@@ -216,16 +228,47 @@ def roadside(g, path, detail, seed, index, scenery):
         if i >= 85 + detail * 60:
             break
         x, y, d = path(z, u, -0.118)
-        if not s:
+        region = biome(z)
+        if region and not s:
+            pine(g, x, y, d, 4 + i % 4, region == 2)
+        elif not s:
             cactus(g, rng, x, y, d, detail and abs(u) < 70)
         else:
             rock(g, rng, x, y, d, s, tint)
-        if abs(u) < 65 and detail:
+        if abs(u) < 65 and detail and region != 2:
             scrub(g, x - 1.16, y, d, 0.81)
     for i in range(12):
         x, y, d = path(rng.uniform(start, start + 256), rng.choice((-1, 1)) * rng.uniform(148, 397), -5)
-        mesa(g, rng, x, y, d, rng.uniform(31, 93))
+        region = biome(start + d)
+        size = rng.uniform(31, 93)
+        if region:
+            peak = (x + size * 0.22, y + size * 1.45, d)
+            mid = (x + size * 0.14, y + size * 0.92, d)
+            g.rod((x, y - 6, d), mid, size * 1.23, 0x59695B if region == 1 else 0x697585, 8, 255, size * 0.44)
+            g.rod(mid, peak, size * 0.44, 0xA6A8A7 if region == 1 else 0xF4FAFF, 8, 255, 0.1)
+        else:
+            mesa(g, rng, x, y, d, size)
         yield
+
+
+def counter(g, x, y, d, color):
+    b = g.box
+    b(x, y + 0.46, d + 9.86, 4.2, 0.92, 0.76, color)
+    b(x, y + 0.954, d + 9.86, 4.32, 0.08, 0.84, IVORY)
+    b(x - 1.45, y + 1.14, d + 9.86, 0.57, 0.32, 0.39, BLACK)
+    b(x - 1.45, y + 1.16, d + 9.658, 0.43, 0.15, 0.02, 0x8CDEAE, 252)
+    # Shopkeeper faces the opening at negative Z.
+    g.chamfer(x, y + 0.92, d + 10.68, 0.64, 0.86, 0.48, 0.14, 0x265254)
+    g.rod((x, y + 1.38, d + 10.68), (x, y + 1.57, d + 10.68), 0.29, IVORY, 20, 255, 0.265)
+    g.rod((x, y + 1.31, d + 10.68), (x, y + 1.38, d + 10.68), 0.215, IVORY, 20, 255, 0.29)
+    g.rod((x, y + 1.57, d + 10.68), (x, y + 1.71, d + 10.68), 0.3, color, 20, 255, 0.21)
+    b(x, y + 1.59, d + 10.4, 0.54, 0.047, 0.32, color)
+    for side in (-1, 1):
+        g.rod((x + 0.1 * side, y + 1.42, d + 10.41), (x + 0.1 * side, y + 1.52, d + 10.41), 0.035, BLACK, 10)
+        g.rod(
+            (x + 0.27 * side, y + 1.18, d + 10.65), (x + 0.45 * side, y + 1.04, d + 10.03), 0.089, IVORY, 12
+        )
+        g.rod((x + 0.16 * side, y + 0.04, d + 10.68), (x + 0.16 * side, y + 0.62, d + 10.68), 0.12, BLACK, 10)
 
 
 def market(g, x, y, d, color, plaster):
@@ -233,8 +276,12 @@ def market(g, x, y, d, color, plaster):
     b(x, y + 1.85, d + 11.9, 12, 3.7, 0.2, plaster)
     for side in (-1, 1):
         b(x + side * 5.9, y + 1.85, d + 9, 0.2, 3.7, 6, plaster)
-        b(x + side * 3.55, y + 1.85, d + 6, 4.9, 3.7, 0.2, plaster)
-        b(x + side * 3.55, y + 1.55, d + 5.875, 3.8, 1.67, 0.06, 0x344D55, 247)
+        u = x + side * 3.55
+        b(u, y+0.354, d+6, 4.9, 0.708, 0.2, plaster, 224)
+        b(u, y+3.04, d+6, 4.9, 1.32, 0.2, plaster, 224)
+        for edge in (-1, 1):
+            b(u+edge*2.175, y+1.55, d+6, 0.55, 1.69, 0.2, plaster, 224)
+        window(g, u, y+1.55, d+6, 3.8, 1.67, IVORY)
         b(x + side * 1.11, y + 1.36, d + 5.9, 0.12, 2.72, 0.21, color)
         for j in range(4):
             b(x + side * 4.85, y + 0.22 + j * 0.51, d + 9, 1, 0.075, 4, IRON)
@@ -249,24 +296,9 @@ def market(g, x, y, d, color, plaster):
                     (0xC74622, 0x327470, GOLD, IVORY)[(j + k) % 4],
                 )
     b(x, y + 3.12, d + 6, 2.2, 1.18, 0.2, plaster)
-    b(x, y + 0.46, d + 9.86, 4.2, 0.92, 0.76, color)
-    b(x, y + 0.954, d + 9.86, 4.32, 0.08, 0.84, IVORY)
-    b(x - 1.45, y + 1.14, d + 9.86, 0.57, 0.32, 0.39, BLACK)
-    b(x - 1.45, y + 1.16, d + 9.658, 0.43, 0.15, 0.02, 0x8CDEAE, 252)
+    counter(g, x, y, d, color)
     for u in (-3, 0, 3):
         b(x + u, y + 3.64, d + 9, 1.84, 0.06, 0.38, IVORY, 252)
-    # Shopkeeper faces the opening at negative Z.
-    g.chamfer(x, y + 0.92, d + 10.68, 0.64, 0.86, 0.48, 0.14, 0x265254)
-    g.rod((x, y + 1.38, d + 10.68), (x, y + 1.57, d + 10.68), 0.29, IVORY, 20, 255, 0.265)
-    g.rod((x, y + 1.31, d + 10.68), (x, y + 1.38, d + 10.68), 0.215, IVORY, 20, 255, 0.29)
-    g.rod((x, y + 1.57, d + 10.68), (x, y + 1.71, d + 10.68), 0.3, color, 20, 255, 0.21)
-    b(x, y + 1.59, d + 10.4, 0.54, 0.047, 0.32, color)
-    for side in (-1, 1):
-        g.rod((x + 0.1 * side, y + 1.42, d + 10.41), (x + 0.1 * side, y + 1.52, d + 10.41), 0.035, BLACK, 10)
-        g.rod(
-            (x + 0.27 * side, y + 1.18, d + 10.65), (x + 0.45 * side, y + 1.04, d + 10.03), 0.089, IVORY, 12
-        )
-        g.rod((x + 0.16 * side, y + 0.04, d + 10.68), (x + 0.16 * side, y + 0.62, d + 10.68), 0.12, BLACK, 10)
     for side in (-1, 1):
         for row in range(4):
             b(x + side * 2.95, y + 0.59 + row * 0.55, d + 11.48, 3.6, 0.08, 0.61, 0x775033, 242)
@@ -283,8 +315,128 @@ def market(g, x, y, d, color, plaster):
         b(x + 1.4 + j * 0.2, y + 1.11, d + 9.76, 0.14, 0.23, 0.17, (GOLD, IVORY, 0x397873)[j])
 
 
+def window(g, x, y, z, width, height, frame, panes=3):
+    # A single sheet avoids the double tint of a transparent box.
+    w, h = width / 2, height / 2
+    g.face([(x-w, y-h, z), (x+w, y-h, z), (x+w, y+h, z), (x-w, y+h, z)], 0x9EC2D0, 251)
+    for side in (-1, 1):
+        g.box(x, y + side*h, z, width + 0.15, 0.102, 0.27, frame)
+        g.box(x + side*w, y, z, 0.106, height, 0.27, frame)
+    for j in range(1, panes):
+        g.box(x-w + j*width/panes, y, z, 0.049, height, 0.118, frame)
+    g.box(x, y + 0.22*height, z, width, 0.043, 0.115, frame)
+    g.box(x, y-h-0.068, z-0.042, width+0.27, 0.084, 0.395, IVORY)
+
+
+def furnish(g, x, y, d, accent):
+    b = g.box
+    for name, (u, v, w, depth) in FURNITURE.items():
+        a, z = x+u, d+v
+        if name == "sofa":
+            g.chamfer(a, y+0.31, z, w, 0.51, depth, 0.1, accent, 241)
+            g.chamfer(a, y+0.76, z+0.36, w, 0.88, 0.31, 0.09, accent, 241)
+            for side in (-1, 1):
+                b(a+side*1.416, y+0.59, z, 0.249, 0.48, depth, accent, 241)
+                g.chamfer(a+side*0.647, y+0.57, z-0.124, 1.27, 0.17, 0.76, 0.068, 0xCAA87E, 241)
+        elif name == "table":
+            b(a, y+0.52, z, w, 0.102, depth, 0x916043, 225)
+            for side in (-1, 1):
+                b(a+side*0.77, y+0.25, z, 0.107, 0.5, 0.656, IRON)
+            b(a-0.37, y+0.601, z, 0.36, 0.06, 0.24, 0x30564B)
+            b(a-0.37, y+0.63, z, 0.34, 0.008, 0.228, IVORY)
+        elif name == "cabinet":
+            b(a, y+1.08, z, w, 2.16, depth, 0x704631, 221)
+            for j in (-1, 1):
+                b(a+j*0.368, y+1.11, z-0.35, 0.706, 1.98, 0.06, 0xA36A43, 221)
+                b(a+j*0.088, y+1.02, z-0.41, 0.04, 0.236, 0.067, GOLD)
+        else:
+            b(a, y+0.25, z, w, 0.46, depth, 0x775138, 225)
+            g.chamfer(a, y+0.51, z, w, 0.27, depth, 0.072, IVORY, 241)
+            b(a, y+0.61, z-0.31, w+0.025, 0.177, 1.61, accent, 241)
+            for side in (-1, 1):
+                g.chamfer(a+side*0.36, y+0.709, z+0.79, 0.69, 0.154, 0.462, 0.071, IVORY, 241)
+    b(x-3.65, y+0.044, d+8.92, 3.46, 0.016, 2.64, accent, 241)
+    b(x-3.65, y+0.055, d+8.92, 3.27, 0.009, 2.45, 0xB79971, 241)
+    for side in (-1, 1):
+        g.rod((x+side*2.89, y+3.33, d+9), (x+side*2.89, y+2.88, d+9), 0.012, IRON)
+        g.rod((x+side*2.89, y+2.88, d+9), (x+side*2.89, y+2.66, d+9), 0.077, accent, 12, 255, 0.294)
+        b(x+side*2.89, y+2.642, d+9, 0.23, 0.04, 0.23, 0xFFE4A4, 252)
+
+
+def house(g, x, y, d, kind):
+    wall, roof, tag, accent = {
+        3: (0xAC6346, 0x924D38, 222, 0x495E56),
+        9: (0xBD8658, 0x354946, 225, 0x73392D),
+        10: (0xE8DECA, 0x414955, 224, 0x276263),
+        11: (0xB64F38, 0x45515B, 221, 0x486077),
+    }[kind]
+    b = g.box
+    front = d+6
+    frame = 0x293032 if kind == 10 else 0xF2DFC0
+    b(x, y-0.04, d+9, 12.09, 0.15, 6.1, 0xBD9168, 225)
+    b(x, y+3.39, d+9, 12.34, 0.17, 6.37, IVORY, 224)
+    b(x, y+2.96, front, 1.8, 0.92, 0.22, wall, tag)
+    b(x, y+2.52, front, 2, 0.155, 0.31, frame)
+    for s in (-1, 1):
+        b(x+s*5.9, y+1.66, d+9, 0.2, 3.38, 6, wall, tag)
+        b(x+s*0.932, y+1.25, front, 0.102, 2.5, 0.31, frame)
+        b(x+s*5.935, y+1.67, front-0.07, 0.155, 3.36, 0.22, frame)
+        u = x+s*3.45
+        for shift in (-2.056, 2.056):
+            b(u+shift, y+1.68, front, 0.99, 3.36, 0.22, wall, tag)
+        b(u, y+0.37, front, 3.13, 0.74, 0.22, wall, tag)
+        b(u, y+2.98, front, 3.13, 0.81, 0.22, wall, tag)
+        window(g, u, y+1.66, front, 3.13, 1.84, frame)
+        b(u, y+0.19, front-0.112, 5.12, 0.37, 0.06, 0x846E5D, 222)
+        b(x+s*1.32, y+2.07, front-0.16, 0.222, 0.414, 0.18, IRON)
+        b(x+s*1.32, y+2.07, front-0.255, 0.166, 0.273, 0.062, 0xFFD992, 252)
+        b(x+s*3.7, y+1.69, d+11.9, 4.6, 3.38, 0.2, wall, tag)
+    b(x, y+0.542, d+11.9, 2.8, 1.084, 0.2, wall, tag)
+    b(x, y+2.94, d+11.9, 2.8, 0.88, 0.2, wall, tag)
+    window(g, x, y+1.8, d+11.9, 2.8, 1.44, frame)
+    furnish(g, x, y, d, accent)
+    if kind == 10:
+        b(x, y+3.54, d+9, 12.8, 0.22, 6.8, roof)
+        b(x-1.52, y+6.6, d+9.8, 9.66, 0.22, 5.1, roof)
+        b(x-1.52, y+5, d+11.9, 8.93, 3, 0.2, wall, tag)
+        for s in (-1,1):
+            b(x-1.52+s*4.37, y+5, d+9.8, 0.21, 3, 4.4, wall, tag)
+        b(x-1.52, y+3.78, d+7.6, 8.83, 0.32, 0.21, wall, tag)
+        b(x-1.52, y+6.39, d+7.6, 8.83, 0.29, 0.21, wall, tag)
+        window(g, x-1.52, y+5.09, d+7.6, 8.58, 2.33, roof, 6)
+        for i in range(9):
+            b(x-5.9+1.475*i, y+4.12, front, 0.06, 1.1, 0.06, roof)
+        for h in (3.82, 4.22, 4.65):
+            b(x, y+h, front, 12, 0.05, 0.06, roof)
+    else:
+        ridge = {3:5.5, 9:7.15, 11:5.64}[kind]
+        for s in (-1, 1):
+            z = d+9+s*3.53
+            edge = [(x+j*6.49, y+3.24, z) for j in (-1,1)]
+            top = [(x+j*6.49, y+ridge, d+9) for j in (1,-1)]
+            g.face(edge+top, roof, 223)
+            b(x, y+3.23, z, 13.04, 0.176, 0.13, roof)
+            g.face([(x+s*6, y+3.28, d+z0) for z0 in (6,12)]+[(x+s*6, y+ridge, d+9)], wall, tag)
+            for j in (0,1):
+                g.rod(edge[j], top[1-j], 0.105, frame, 6)
+        b(x+4.2, y+ridge-1, d+9.7, 0.76, 3.36, 0.69, 0x985134, 222)
+        b(x+4.2, y+ridge+0.69, d+9.7, 0.88, 0.18, 0.8, roof)
+        if kind == 11:
+            b(x, y+3, d+5.64, 12.55, 0.17, 1.36, IVORY)
+            for j in (-5.82, -1.44, 1.44, 5.82):
+                b(x+j, y+1.45, d+5.55, 0.135, 2.9, 0.135, IVORY)
+        if kind == 9:
+            for s in (-1, 1):
+                for j in range(14):
+                    g.rod((x+s*5.92, y+0.2+j*0.232, d+5.8), (x+s*5.92, y+0.2+j*0.232, d+12.2),
+                          0.133, wall, 8, 225)
+
+
 def building(g, x, y, d, k):
     B, R = g.box, g.rod
+    if k in HOUSES:
+        house(g, x, y, d, k)
+        return
     if k in (6, 7):
         concrete = 0xAA9279 if k == 6 else 0x918F82
         B(x, y + 0.07, d + 9, 12, 0.14, 6, concrete)
@@ -295,8 +447,12 @@ def building(g, x, y, d, k):
             B(x, h + 1.58, d + 11.94, 12, 3.16, 0.18, concrete)
             if k == 6:
                 for j in range(12):
+                    if j in (5, 6):
+                        continue
                     B(x - 5.5 + j, y + 0.52 + (j % 3) * 0.23, d + 6, 1, 1.04 + (j % 3) * 0.46, 0.32, 0xA36549)
                 for j in range(15):
+                    if abs(j-7) < 3:
+                        continue
                     B(
                         x - 5 + j * 0.7,
                         y + 0.23,
@@ -312,9 +468,14 @@ def building(g, x, y, d, k):
                     R((x + j, y + 3.1, d + 12), (x + j + 0.5, y + 1.36, d + 6), 0.112, 0x71402B, 6, 242)
             else:
                 B(x, h + 3.19, d + 9, 12.4, 0.22, 6.3, concrete)
-                B(x, h + 0.57, d + 6, 12, 1.14, 0.27, concrete)
-                B(x, h + 1.72, d + 6.2, 11.85, 2.6, 0.12, BLACK)
+                for side in (-1, 1):
+                    B(x+side*3.5, h+0.57, d+6, 5, 1.14, 0.27, concrete)
+                    window(g, x+side*3.5, h+2.08, d+6.1, 4.92, 1.86, IRON)
+                if level:
+                    B(x, h+1.56, d+6, 2, 3.12, 0.27, concrete)
                 for j in range(-3, 4):
+                    if not j and not level:
+                        continue
                     B(x + 2 * j, h + 1.8, d + 6, 0.24, 2.56, 0.28, concrete)
                     if j > -3 and j % 2 == level % 2:
                         B(x + 2 * j - 0.98, h + 1.95, d + 5.8, 1.98, 0.155, 0.09, 0x77553C, 242)
@@ -335,15 +496,6 @@ def building(g, x, y, d, k):
     B(x, y + 3.849, d + 9, 12.51, 0.286, 6.51, color)
     B(x, y + 3.713, d + 9, 12.56, 0.058, 6.55, IVORY)
     front = d + 5.891
-    if k == 3:
-        g.bridge(
-            [(x - 6.41, y + h, d + z) for h, z in ((3.94, 5.52), (3.94, 12.48), (5.767, 9))],
-            [(x + 6.41, y + h, d + z) for h, z in ((3.94, 5.52), (3.94, 12.48), (5.767, 9))],
-            color,
-            242,
-        )
-        B(x + 3.591, y + 5.106, d + 9.761, 0.627, 2.336, 0.651, 0x7B3C28)
-        B(x + 3.591, y + 6.232, d + 9.761, 0.728, 0.163, 0.752, IRON)
     if k in (1, 4):
         width = 5.73 if k == 1 else 7.92
         B(x, y + 0.68, front, width, 4.26, 0.136, BLACK)
@@ -359,9 +511,10 @@ def building(g, x, y, d, k):
     for j in (-1, 1):
         width = 1.224 if k in (1, 4) else 2.94
         u = x + j * (4.927 if k in (1, 4) else 3.689)
-        B(u, y + 1.66, front, width, 1.533, 0.127, IRON)
-        for v in (-1, 1):
-            B(u + v * width * 0.242, y + 1.664, front - 0.067, width * 0.451, 1.369, 0.037, 0x48737B, 247)
+        if k not in MARKETS:
+            B(u, y + 1.66, front, width, 1.533, 0.127, IRON)
+            for v in (-1, 1):
+                B(u + v * width * 0.242, y + 1.664, front - 0.067, width * 0.451, 1.369, 0.037, 0x48737B, 247)
         B(u, y + 0.886, front - 0.061, width + 0.118, 0.128, 0.316, IVORY)
         B(u, y + 2.465, front - 0.19, width + 0.23, 0.121, 0.782, color)
         if k == 2:

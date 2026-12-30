@@ -26,6 +26,7 @@ TYRE = 246
 LEATHER = 241
 CHROME = 0xCCD0CA
 LIVERY = {
+    "poyraz": 0x21242A,
     "sport": 0x22232B,
     "truck": 0xF4DDB3,
     "sedan": 0xE5BA88,
@@ -34,6 +35,7 @@ LIVERY = {
     "van": 0xFFF1CF,
 }
 PLATE = {
+    "poyraz": "PZ 12",
     "sport": "SG 8",
     "truck": "BZ 630",
     "sedan": "DB 078",
@@ -393,7 +395,26 @@ def dashboard(g, m):
     R((0, y - 0.372, f + 0.808), (0, y - 0.305, f + 0.79), 0.084, BLACK, 10, 255, 0.039)
     R((0, y - 0.312, f + 0.79), (0, y - 0.174, f + 0.733), 0.014, SILVER, 8, METAL)
     C(0, y - 0.171, f + 0.733, 0.071, 0.072, 0.078, 0.026, 0x4A2F1D, 242)
-    R((0.064, y - 0.383, f + 1.175), (0.064, y - 0.324, f + 0.989), 0.024, BLACK)
+
+
+def parking_base():
+    g = Geo()
+    g.chamfer(0, -0.061, -0.09, 0.099, 0.096, 0.299, 0.014, IRON)
+    g.chamfer(0, -0.017, -0.087, 0.074, 0.016, 0.264, 0.006, SEAL)
+    g.rod((-0.046, 0, 0), (0.046, 0, 0), 0.031, BLACK, 12)
+    g.rod((-0.048, 0, 0), (0.048, 0, 0), 0.013, SILVER, 10, METAL)
+    return g
+
+
+def parking_handle():
+    g = Geo()
+    g.rod((0, 0, 0), (0, 0, -0.17), 0.019, IRON, 12, METAL)
+    g.rod((0, 0, -0.14), (0, 0, -0.29), 0.028, 0x302924, 14, LEATHER)
+    for depth in (0.142, 0.285):
+        g.rod((0, 0, -depth), (0, 0, -depth - 0.009), 0.029, SILVER, 14, METAL)
+    g.rod((0, 0, -0.292), (0, 0, -0.315), 0.016, ORANGE, 12)
+    g.box(0, 0.028, -0.212, 0.003, 0.002, 0.118, 0xCD9761)
+    return g
 
 
 def steering(sport=False):
@@ -415,10 +436,10 @@ def steering(sport=False):
 
 
 def chassis(m, detail=True):
-    if m == "sport":
+    if m in ("sport", "poyraz"):
         from .sport import panel
 
-        return panel("shell", "splitter", "cockpit") if detail else panel("shell")
+        return panel("shell", "splitter", "cockpit", model=m) if detail else panel("shell", model=m)
     g = Geo()
     if m == "truck":
         haul.tractor(g, detail)
@@ -590,10 +611,10 @@ def lid(g, m, front):
     paint = PAINT[m]
     B, C, R = g.box, g.chamfer, g.rod
     if not front and m == "truck":
-        C(0, 0, 0.219, 1.353, 0.08, 0.449, 0.023, paint, PAINTED)
-        B(0, -0.019, 0.452, 0.191, 0.064, 0.043, BLACK)
+        C(0, 0, 0.36, 1.353, 0.08, 0.73, 0.023, paint, PAINTED)
+        B(0, -0.019, 0.724, 0.191, 0.064, 0.043, BLACK)
         return
-    if front or m in ("sedan", "sport"):
+    if front or m in ("sedan", "sport", "poyraz"):
         d = (l * 0.5 + a if front else l * 0.5 - b) - 0.027
 
         # A shallow stamped crown, two creases and the return under the skin.
@@ -709,7 +730,7 @@ def wheel(g, m, s):
     disc(0.124, 0.137, 0.071, CHROME)
     disc(0.133, 0.149, 0.044, SEAL)
     disc(0.147, 0.153, 0.025, SILVER, 10)
-    spokes = {"sport": 5, "truck": 10, "pickup": 6, "sedan": 8, "wagon": 10, "van": 12}[m]
+    spokes = {"poyraz": 7, "sport": 5, "truck": 10, "pickup": 6, "sedan": 8, "wagon": 10, "van": 12}[m]
     for k in range(spokes):
         a = k * 2 * pi / spokes
 
@@ -839,7 +860,7 @@ def accessory(g, k):
         for j in range(6):
             R((0, 0.151, -0.083 + j * 0.033), (0, 0.163, -0.083 + j * 0.033), 0.013, IRON, 8)
     else:
-        color = 0x497C46
+        color = {"diesel": 0xE1AF28, "oil": 0x334253, "coolant": 0x368697}.get(k, 0x497C46)
         C(0, -0.017, 0, 0.386, 0.47, 0.228, 0.054, color)
         C(0, -0.226, 0, 0.39, 0.049, 0.232, 0.017, color)
         for z in (-0.042, 0.042):
@@ -861,7 +882,7 @@ def accessory(g, k):
             B(0, 0, i * 0.115, 0.258, 0.181, 0.008, IVORY)
             B(0, 0.068, i * 0.121, 0.258, 0.037, 0.008, BLACK)
             B(0, -0.067, i * 0.121, 0.258, 0.019, 0.008, BLACK)
-            g.lettering("L", 0, -0.005, i * 0.122, 0.016, SEAL, i < 0)
+            g.lettering("D" if k == "diesel" else "L", 0, -0.005, i * 0.122, 0.016, SEAL, i < 0)
             for j in (-1, 1):
                 g.cable(
                     [(j * 0.147, -0.158, i * 0.099), (j * 0.08, -0.097, i * 0.111), (0, -0.096, i * 0.111)],
@@ -893,6 +914,7 @@ def lamp(g, m, s):
 
 def seat(g, m):
     cloth = {
+        "poyraz": 0x171F26,
         "sport": 0x282730,
         "truck": 0x445965,
         "sedan": 0x865D45,
@@ -915,17 +937,17 @@ def seat(g, m):
         B(0, 0.257, -0.181 + j * 0.068, 0.351, 0.013, 0.006, 0x3B3429)
 
 
-def component(m, s, cylinders=None):
+def component(m, s, cylinders=None, diesel=False):
     g = Geo()
     k = part(s)
-    if m == "sport" and k in ("door", "glass", "rear", "hood", "trunk", "lamp", "wheel", "seat"):
+    if m in ("sport", "poyraz") and k in ("door", "glass", "rear", "hood", "trunk", "lamp", "wheel", "seat"):
         from .sport import panel
 
         if k == "wheel":
             s = f"wheel_{int(s[-1]) % 2}"
         elif k == "seat":
             s = "seat_0"
-        return panel(s)
+        return panel(s, model=m)
     if k == "wheel":
         wheel(g, m, s)
         if m == "truck":
@@ -938,7 +960,7 @@ def component(m, s, cylinders=None):
         from .survival import equipment
 
         equipment(g, k)
-    elif k in customs.SPRAYS or k in customs.DECALS:
+    elif k in customs.SPRAYS or k in customs.STICKERS:
         customs.equipment(g, k)
     elif k == "sandpaper":
         g.chamfer(0, 0, 0, 0.259, 0.057, 0.163, 0.01, 0xB58657)
@@ -948,6 +970,17 @@ def component(m, s, cylinders=None):
         g.lettering("P120", 0, 0.003, 0.089, 0.007, BLACK)
     elif k == "motor":
         engine(g, cylinders or FACTORY[m])
+        if m == "poyraz" and (cylinders or FACTORY[m]) == 12:
+            for side in (-1, 1):
+                g.chamfer(0.29 * side, 0.185, 0, 0.103, 0.109, 0.562, 0.032, 0x143F49, METAL)
+                for j in range(6):
+                    z = -0.224 + 0.09 * j
+                    g.rod((0.19 * side, 0.19, z), (0.295 * side, 0.238, z), 0.026, CHROME, 8, METAL)
+            g.rod((0, 0.261, 0.242), (0, 0.309, 0.242), 0.045, GOLD, 12)
+        if diesel:
+            g.box(0, 0.295, 0, 0.31, 0.024, 0.16, GOLD)
+            for side in (-1, 1):
+                g.rod((0.21 * side, 0.22, -0.22), (0.21 * side, 0.22, 0.22), 0.035, GOLD, 10)
         if m in ("truck", "pickup") and (cylinders or FACTORY[m]) == 8:
             # Two cylinder banks, charge pipes and twin intake plenums.
             for side in (-1, 1):
@@ -976,7 +1009,7 @@ def component(m, s, cylinders=None):
     elif k == "seat":
         seat(g, m)
     else:
-        accessory(g, k)
+        accessory(g, "diesel" if diesel and k == "fuel" else k)
     return g
 
 

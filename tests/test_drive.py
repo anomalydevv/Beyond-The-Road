@@ -49,6 +49,9 @@ class Garage(unittest.TestCase):
         p = w["people"]["0"] = player("Efe")
         self.assertEqual(aim(w, p), ("leaf", "room0", ""))
         action(w, p, "use")
+        self.assertFalse(w["targets"])
+        action(w, p, "take")
+        action(w, p, "release")
         for j in range(100):
             tick(w, {"0": ["gas"]})
         self.assertLess(p["z"], 6)
@@ -61,7 +64,8 @@ class Garage(unittest.TestCase):
             for k in ("left", "right"):
                 p.update(x=-2 if k == "left" else 2, z=-10, a=0.0, look=0.0)
                 self.assertEqual(aim(w, p)[1], k)
-                action(w, p, "use")
+                action(w, p, "take")
+                action(w, p, "release")
                 for _ in range(115):
                     tick(w, {})
                 self.assertEqual(w["doors"][k], 1)
@@ -88,7 +92,7 @@ class Garage(unittest.TestCase):
                     for _ in range(500):
                         if not p.get("pour"):
                             break
-                        tick(w, {})
+                        tick(w, {"0": ["flow"]})
                 if p["hold"]:
                     drop(w, p)
             self.assertCountEqual(c["parts"], SLOTS[c["model"]])
@@ -227,6 +231,9 @@ class Garage(unittest.TestCase):
             face(p, -0.9, 0.91, -0.47)
             self.assertEqual(aim(w, p), ("car", "0", "door_0"))
             action(w, p, "use")
+            self.assertFalse(c["open"])
+            action(w, p, "take")
+            action(w, p, "release")
             for _ in range(45):
                 tick(w, {})
             self.assertEqual(c["open"]["door_0"], 1)

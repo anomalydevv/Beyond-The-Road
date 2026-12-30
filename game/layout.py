@@ -10,6 +10,7 @@ MODELS = {
     "sedan": ("Kestrel 78", 1.84, 4.55, 1240, 164, (3.6, 2.1, 1.42, 1, 0.81), 3.85, 4),
     "wagon": ("Sahil 84", 1.86, 4.82, 1420, 186, (3.4, 2.1, 1.4, 1, 0.8), 4.1, 5),
     "pickup": ("Toros X", 1.98, 5.12, 1780, 256, (4.1, 2.4, 1.5, 1, 0.83), 4.3, 2),
+    "poyraz": ("Poyraz V12", 1.96, 4.56, 1460, 635, (3.3, 2.19, 1.61, 1.28, 1.03, 0.85, 0.71), 3.6, 2),
     "sport": ("Sirok GT", 1.96, 4.56, 1390, 495, (3.48, 2.27, 1.66, 1.28, 1.03, 0.84), 3.74, 2),
     "van": ("Atlas 8", 2.1, 5.82, 2110, 264, (4.3, 2.5, 1.58, 1.1, 0.88), 4.5, 8),
 }
@@ -28,6 +29,12 @@ NAMES = {
     "race": "Damalı bayrak",
     "bolt": "Şimşek",
     "cleaner": "Çıkartma sökücü",
+    "mahmut": "Mahmut",
+    "ismail": "İsmail",
+    "baran": "Baran",
+    "spor": "Spor",
+    "ekip": "Ekip",
+    "ibo2": "İbo 2",
     "food": "Konserve",
     "medkit": "Sağlık kiti",
     "pistol": "Tabanca",
@@ -51,10 +58,20 @@ NAMES = {
     "oil": "Motor yağı",
 }
 ENGINES = {4: (0.76, 0.76), 8: (1.0, 1.0), 12: (1.29, 1.32), 16: (1.58, 1.65)}
-FACTORY = {"sport": 8, "truck": 8, "van": 8, "pickup": 8, "sedan": 4, "wagon": 4}
+FACTORY = {"poyraz": 12, "sport": 8, "truck": 8, "van": 8, "pickup": 8, "sedan": 4, "wagon": 4}
 FLUIDS = ("fuel", "coolant", "oil")
+CAN_CAPS = {"fuel": 25, "coolant": 7, "oil": 7}
 CAPS = {"fuel": 55, "coolant": 7, "oil": 5}
 MARKETS = (0, 5)
+GARAGE_VENDOR = (9.5, -20.5)
+HOUSES = (3, 9, 10, 11)
+# Relative centres and footprints are shared by the model and collision checks.
+FURNITURE = {
+    "sofa": (-3.65, 10.73, 3.09, 1.08),
+    "table": (-3.65, 8.85, 1.85, 0.82),
+    "cabinet": (4.86, 10.98, 1.52, 0.68),
+    "bed": (3.54, 8.37, 1.68, 2.25),
+}
 STOPS = (
     "Benzinlik",
     "Tamirhane",
@@ -65,6 +82,9 @@ STOPS = (
     "Yıkık ev",
     "Terk edilmiş bina",
     "Saha kliniği",
+    "Kütük dağ evi",
+    "Teraslı villa",
+    "Çiftlik evi",
 )
 
 
@@ -83,6 +103,10 @@ def dist(a, b):
 def world(car, x, y, z):
     dx, dz = rotate(x, z, car["a"])
     return car["x"] + dx, car["y"] + y, car["z"] + dz
+
+
+def service_lid(model, slot):
+    return "trunk" if model == "poyraz" and slot in ("motor", "oil") else "hood"
 
 
 def part(slot):
@@ -115,7 +139,26 @@ def terrain(x, z, seed):
 def stop(n, seed):
     z = -n * (420 if abs(n) <= 2 else 530)
     x = road(z, seed) + (-18 if n % 2 else 18)
-    return x, terrain(x, z, seed), z, (abs(n) - 1) % len(STOPS)
+    # Keep existing service stops in place when adding residential variants.
+    cycle, kind = divmod(abs(n) - 1, 9)
+    if kind == 3:
+        kind = (3, 9, 10, 11)[(cycle + seed) % 4]
+    if kind in HOUSES or kind in (6, 7):
+        # Leave a level pad behind sharp bends without moving the road.
+        side = -1 if n % 2 else 1
+        x += side * max(0, 15 - side * (x - road(z + 12, seed)))
+    return x, terrain(x, z, seed), z, kind
+
+
+BIOMES = ("Kum denizi", "Çam vadisi", "Karlı geçit")
+
+
+def biome(z):
+    return max(0, int((160 - z) // 800)) % len(BIOMES)
+
+
+def bridge_distance(z):
+    return abs((z + 640 + 1060) % 2120 - 1060) if z < 0 else 1060
 
 
 def ground(x, z, seed):
@@ -127,6 +170,9 @@ def ground(x, z, seed):
         raw = raw * edge + terrain(centre, -178, seed) * (1 - edge)
     if abs(z) < 390 or offset <= 6:
         return raw
+    gap = bridge_distance(z)
+    if gap < 40:
+        return raw - 9 * min(1, (offset - 6) / 5) * min(1, (40 - gap) / 12)
     n = round(-z / 530)
     if abs(z) < 1000:
         n = -round(z / 420)
@@ -134,8 +180,10 @@ def ground(x, z, seed):
         return raw
     px, py, pz, _ = stop(n, seed)
     # Level the forecourt and the entire footprint, then feather the banks.
-    edge = max(abs(x - px) - 8.0, abs(z - pz - 4.0) - 10.0, 12.0 - offset)
-    blend = clamp(edge / 5.0, 0.0, 1.0)
+    edge = max(abs(x - px) - 8.0, abs(z - pz - 4.0) - 10.0)
+    # Keep the house level even where a bend approaches its far corner.
+    shoulder = clamp(abs(px - road(z, seed)) - 13.5, 1.0, 5.0)
+    blend = max(clamp(edge / 5.0, 0.0, 1.0), clamp(1 - (offset - 6) / shoulder, 0.0, 1.0))
     return py + (raw - py) * blend * blend * (3.0 - 2.0 * blend)
 
 
@@ -144,9 +192,18 @@ def nearby(z):
     return [n for n in range(i - 2, i + 3) if n > 0]
 
 
+def barricades(camp):
+    side = camp["side"]
+    x, z = camp["x"], camp["z"]
+    yield x + side * 5.3, z - 6.4, 3.08, 0.37, 0.18 * side
+    yield x + side * 7.3, z - 1.1, 3.08, 0.37, pi / 2
+    yield x + side * 5.2, z + 3.8, 3.08, 0.37, -0.25 * side
+
+
 def cabin(model):
     return {
         "truck": (-1.684, 1.52, 3.36),
+        "poyraz": (-0.963, 1.31, 1.385),
         "sport": (-0.963, 1.31, 1.385),
         "sedan": (-0.98, 1.34, 1.53),
         "wagon": (-1.06, 2.34, 1.63),
@@ -159,6 +216,7 @@ def cabin(model):
 # These dimensions are also used by the door collision and picking code.
 PROFILE = {
     "truck": (0.38, 0.074, 1.522, 1.278),
+    "poyraz": (0.652, 0.638, 0.862, 1.681),
     "sport": (0.652, 0.638, 0.862, 1.681),
     "sedan": (0.49, 0.43, 1.015, 0.98),
     "wagon": (0.52, 0.16, 1.015, 1.06),
@@ -204,7 +262,7 @@ def slots(model):
             if count == 4:
                 x = -0.43 if i == 2 else 0.43
         out["seat_" + str(i)] = (x, 0.43 + (waist - 1.015), z)
-    if model == "sport":
+    if model in ("sport", "poyraz"):
         out.update(
             motor=(0, 0.491, -1.545),
             battery=(0.521, 0.528, -1.306),
@@ -212,9 +270,11 @@ def slots(model):
             lamp_0=(-0.701, 0.593, -2.197),
             lamp_1=(0.701, 0.593, -2.197),
         )
+    if model == "poyraz":
+        out["motor"] = (0, 0.485, 1.65)
     if model == "truck":
         out.update(
-            trunk=(0, 1.215, 1.57),
+            trunk=(0, 1.215, 1.94),
             motor=(0, 1.077, -2.98),
             battery=(0.671, 1.163, -2.79),
             radiator=(0, 1.071, -3.656),
@@ -226,6 +286,15 @@ def slots(model):
 
 
 SLOTS = {m: slots(m) for m in MODELS}
+ROOF = "seat_roof"
+
+
+def seat_base(model, seat):
+    if seat != ROOF:
+        return SLOTS[model][seat]
+    front, rear, roof = cabin(model)
+    rake, back = PROFILE[model][:2]
+    return 0, roof + 0.29, (front + rake + rear - back) / 2
 
 
 def required(model):
@@ -260,6 +329,7 @@ SOLID = (
     + [
         (-11, 3, 1.4, 0.65),
         (11, 3, 1.4, 0.65),
+        (*GARAGE_VENDOR, 4.35, 2.26),
         (-14, -19, 0.18, 0.18),
         (14, -19, 0.18, 0.18),
         (-14, -14, 0.18, 0.18),
@@ -310,6 +380,11 @@ def scenery(index, seed):
 def landscape_colliders(section, seed):
     boxes = []
     zmid = section * 16 + 8
+    if bridge_distance(zmid) < 48:
+        for z in range(zmid - 15, zmid + 16, 2):
+            if bridge_distance(z) < 32:
+                for side in (-1, 1):
+                    boxes.append((road(z, seed) + side * 5.45, z, 0.32, 2.1, 0))
     for index in range((zmid - 15) // 256, (zmid + 15) // 256 + 1):
         for i, z, offset, size, _ in scenery(index, seed):
             if i >= 85 or abs(z - zmid) > 15 or 0 < size < 0.85:
@@ -317,6 +392,15 @@ def landscape_colliders(section, seed):
             width = 1.22 * size if size else 0.28
             boxes.append((road(z, seed) + offset, z, width, width, 0))
     return boxes
+
+
+def pole_offset(z, seed):
+    x = road(z, seed) + 7
+    for n in nearby(z):
+        sx, _, sz, _ = stop(n, seed)
+        if 4 < z - sz < 14 and abs(sx - x) < 6.65:
+            return 5.47
+    return 7
 
 
 def obstacles(w, z):
@@ -330,7 +414,25 @@ def obstacles(w, z):
     for n in nearby(z):
         x, _, p, kind = stop(n, w["seed"])
         if abs(z - p) < 32:
-            if kind in MARKETS:
+            camp = w.get("camps", {}).get(str(n))
+            if camp:
+                yield from barricades(camp)
+            if kind == 2:
+                for side in (-1, 1):
+                    yield x + side * 5, p, 1.02, 1.02, 0
+            if kind in HOUSES:
+                for side in (-1, 1):
+                    yield x + side * 5.9, p + 9, 0.2, 6, 0
+                    yield x + side * 3.45, p + 6, 5.1, 0.22, 0
+                yield x, p + 11.9, 12, 0.2, 0
+                for u, v, width, depth in FURNITURE.values():
+                    yield x + u, p + v, width, depth, 0
+            elif kind in (6, 7):
+                for side in (-1, 1):
+                    yield x + side * 5.88, p + 9, 0.23, 6, 0
+                    yield x + side * 3.5, p + 6, 5, 0.32, 0
+                yield x, p + 11.94, 12, 0.18, 0
+            elif kind in MARKETS:
                 for side in (-1, 1):
                     yield x + side * 5.9, p + 9, 0.2, 6, 0
                     yield x + side * 3.55, p + 6, 4.9, 0.2, 0
@@ -339,12 +441,17 @@ def obstacles(w, z):
                 yield x, p + 10.53, 4.2, 2.1, 0
             else:
                 yield x, p + 9, 12, 6, 0
+            if kind == 11:
+                for post in (-5.82, -1.44, 1.44, 5.82):
+                    yield x + post, p + 5.55, 0.135, 0.135, 0
+            if kind not in (0, 1, 5):
+                continue
             for b in (-1, 1):
-                yield x + 5 * b, p, 0.35, 0.35, 0
+                yield (x + 5 * b, p, 0.84, 0.69, 0) if kind == 0 else (x + 5 * b, p, 0.35, 0.35, 0)
     for i in range(round(z / 38) - 1, round(z / 38) + 2):
         p = i * 38
         if p < -35:
-            yield road(p, w["seed"]) + 7, p, 0.28, 0.28, 0
+            yield road(p, w["seed"]) + pole_offset(p, w["seed"]), p, 0.28, 0.28, 0
 
 
 def hit(x, z, box, r=0.32):
@@ -363,6 +470,18 @@ def panel(c, s, t):
     return u, v, 0.09, span, c["a"] + a
 
 
+def brake_lever(c):
+    """Return the console pivot, elevation and grip centre in car coordinates."""
+    m = c["model"]
+    front = cabin(m)[0]
+    x, y, z = -0.109, PROFILE[m][2] - 0.274, front + 0.933
+    if m in ("sport", "poyraz"):
+        x, y, z = -0.108, 0.60, front + 0.933
+    pivot = (x, y, z)
+    angle = 0.12 + 0.68 * c.get("lever", 0)
+    return pivot, angle, (x, y + 0.226 * sin(angle), z - 0.226 * cos(angle))
+
+
 def hinged_pose(c, s):
     """Position and pitch shared by the visible panel and its interaction target."""
     m = c["model"]
@@ -370,7 +489,7 @@ def hinged_pose(c, s):
     if s == "hood":
         return x, y, z, c["open"].get(s, 0) * 1.09
     t = c["open"].get("trunk", 0)
-    tilt = t * ({"pickup": 1.54, "sedan": -1.18, "sport": -1.22}.get(m, -1.72))
+    tilt = t * ({"pickup": 1.54, "sedan": -1.18, "poyraz": -1.22, "sport": -1.22}.get(m, -1.72))
     if s == "trunk":
         return x, y, z, tilt
     if s == "rear" and m in HATCH and "trunk" in c["parts"]:
@@ -389,12 +508,12 @@ def panel_center(c, s):
     if s == "hood":
         dy, dz = 0, -(h + front) / 2
     elif s == "trunk":
-        if m in ("sedan", "sport"):
+        if m in ("sedan", "sport", "poyraz"):
             dy, dz = 0, (h - end) / 2
         elif m == "pickup":
             dy, dz = 0.25, 0
         elif m == "truck":
-            dy, dz = 0, 0.222
+            dy, dz = 0, 0.36
         else:
             dy, dz = (waist + 0.55) / 2 - y, back
     else:

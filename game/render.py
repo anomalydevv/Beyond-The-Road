@@ -1,18 +1,24 @@
 from functools import lru_cache
-from math import cos, pi, sin, tan
+from math import atan2, hypot, cos, pi, sin, tan
 from random import Random
+from pathlib import Path
 from time import perf_counter
 
 import pyray as r
 
-from . import art, customs, haul, lighting, ragdoll, survival, vehicles, weather
+from . import art, customs, haul, lighting, ragdoll, sport, survival, vehicles, weather
 from .actors import palette, pose, segment, skin
-from .interaction import seat_eye
+from .interaction import attached, seat_eye
 from .layout import (
     FACTORY,
     MODELS,
     PROFILE,
+    ROOF,
     SLOTS,
+    seat_base,
+    service_lid,
+    brake_lever,
+    barricades,
     cabin,
     clamp,
     dist,
@@ -29,6 +35,7 @@ from .layout import (
     world,
 )
 from .mesh import Geo, unit
+from .sim import sticker_preview
 from .weapons import MUZZLE
 
 
@@ -88,6 +95,8 @@ def col(c, a=255):
 
 def separate(g):
     """Only split meshes containing glass, and only on first upload."""
+    if g.c and g.c[3] in (218, 219):
+        return None, upload(g)
     if 251 not in g.c[3::4] and 226 not in g.c[3::4]:
         return upload(g), None
     solid, pane = Geo(), Geo()
@@ -126,6 +135,25 @@ def shader(vs, fs):
 OFF = (0.0, 0.0, 0.0, 0.0)
 
 
+def photo_texture(name):
+    path = Path(__file__).resolve().parents[1] / "assets" / f"{name}.png"
+    data = path.read_bytes()
+    # Some supplied .png files contain JPEG bytes.
+    image = r.load_image_from_memory(".jpg" if data.startswith(b"\xff\xd8") else ".png", data, len(data))
+    if not image.data:
+        raise ValueError(f"Çıkartma okunamadı • {path.name}")
+    try:
+        tex = r.load_texture_from_image(image)
+        if not tex.id:
+            raise ValueError(f"Çıkartma yüklenemedi • {path.name}")
+        r.gen_texture_mipmaps(tex)
+        r.set_texture_filter(tex, r.TEXTURE_FILTER_TRILINEAR)
+        r.set_texture_wrap(tex, r.TEXTURE_WRAP_CLAMP)
+        return tex
+    finally:
+        r.unload_image(image)
+
+
 class Scene:
     def __init__(self):
         self.shader = shader(lighting.VS, lighting.FS)
@@ -141,6 +169,8 @@ class Scene:
         self.last_view = None
         self.mirror_frame = 0
         self.shader.locs[r.SHADER_LOC_MAP_NORMAL] = r.get_shader_location(self.shader, "rearView")
+        self.shader.locs[r.SHADER_LOC_MAP_ROUGHNESS] = r.get_shader_location(self.shader, "stickerMap")
+        self.photos = {name: photo_texture(name) for name in customs.PHOTOS}
         self.depth = shader(lighting.VS, lighting.DEPTH)
         self.material = r.load_material_default()
         self.depth_material = r.load_material_default()
@@ -198,6 +228,9 @@ class Scene:
         if self.paused_image:
             r.unload_texture(self.paused_image[0])
         self.material.maps[1].texture = r.Texture()
+        self.material.maps[3].texture = r.Texture()
+        for tex in self.photos.values():
+            r.unload_texture(tex)
         r.unload_texture(self.grain)
         if self.surface:
             r.unload_render_texture(self.surface)
@@ -248,6 +281,8 @@ class Scene:
                 blocks = list(obstacles(w, z))
                 if c["model"] == "truck":
                     y += 0.62
+                if me["seat"] == ROOF:
+                    y = c["y"] + cabin(c["model"])[2] + 1.38
                 for i in range(1, 43 if c.get("trailer") else 31 if c["model"] == "truck" else 23):
                     nx = x - sin(a) * cos(l) * 0.36
                     ny = y - sin(l) * 0.36
@@ -256,12 +291,13 @@ class Scene:
                         break
                     x, y, z = nx, ny, nz
             else:
-                x, y, z = seat_eye(c, me["seat"])
-                l -= 0.054
-                if shake:
-                    l += c["pitch"]
+                x, y, z = seat_eye(c, me["seat"], me["look"])
+                if not me["hold"]:
+                    l -= 0.054
+                    if shake:
+                        l += c["pitch"]
         aboard = w["cars"].get(me["car"] or me.get("cabin"))
-        if aboard and shake and aboard.get("shake", 0) and not third:
+        if aboard and shake and aboard.get("shake", 0) and not third and not me["hold"]:
             kick = rocking(aboard)
             l += kick * 0.44
             x += cos(a) * kick * 0.36
@@ -275,7 +311,11 @@ class Scene:
             0,
         ), l
 
-    def car(self, c, range_to_car, hide_mirror=False):
+    def sticker(self, name, model, panel):
+        tex = self.photos[name]
+        return (name, *customs.projection(model, panel, tex.width / tex.height))
+
+    def car(self, c, range_to_car, hide_mirror=False, swivel=0):
         x, y, z, a = c["x"], c["y"], c["z"], c["a"]
         m = c["model"]
         _, w, l, *_ = MODELS[m]
@@ -299,15 +339,20 @@ class Scene:
             lights=lamps + customs.finish(c),
         )
         parent = matrix(x, y, z - self.origin, a, p, b)
+        if ROOF in c["parts"] and range_to_car < 100:
+            self.draw(expedition, ("swivel",), *seat_base(m, ROOF), swivel, parent=parent)
         front = cabin(m)[0]
         waist = PROFILE[m][2]
         if range_to_car < 32:
             if not hide_mirror:
                 self.draw(vehicles.centre_mirror, (m,), *vehicles.mirror_position(m)[:3], parent=parent)
+            pivot, angle, _ = brake_lever(c)
+            self.draw(vehicles.parking_base, (), *pivot, parent=parent)
+            self.draw(vehicles.parking_handle, (), *pivot, p=angle, parent=parent)
             steer = matrix(-0.43, waist - 0.121, front + 0.484, 0, -0.316)
             self.draw(
                 vehicles.steering,
-                (m == "sport",),
+                (m in ("sport", "poyraz"),),
                 0,
                 0,
                 0,
@@ -338,7 +383,8 @@ class Scene:
                     ang = c["turn"]
             elif (
                 k in ("battery", "motor", "radiator")
-                and ("hood" in c["parts"] and c["open"].get("hood", 0) == 0 and not c["flip"])
+                and (lid := service_lid(m, k)) in c["parts"] and c["open"].get(lid, 0) == 0
+                and not c["flip"] and not (m == "poyraz" and k == "motor")
                 or k == "seat"
                 and range_to_car > 58
             ):
@@ -349,9 +395,12 @@ class Scene:
                 c.get("rust", {}).get(s, 1.0),
             )
             if k in ("door", "hood", "trunk", "rear"):
-                tint += customs.finish(c, k == "door")
+                photo = c.get("stickers", {}).get(s)
+                tint += customs.finish(c, k == "door" and not photo)
+                if photo in customs.PHOTOS:
+                    tint += self.sticker(photo, m, s)
             kind = vehicles.road_wheel if k == "wheel" and range_to_car > 32 else art.component
-            args = (c.get("engine_model", m), s, c.get("cylinders", FACTORY[m])) if k == "motor" else (m, s)
+            args = (c.get("engine_model", m), s, c.get("cylinders", FACTORY[m]), c.get("diesel", False)) if k == "motor" else (m, s)
             self.draw(kind, args, u, v, j, ang, tilt, 0, parent, lights=tint)
         if range_to_car < 54:
             facing = (self.eye[0] - x) * sin(a) - (self.eye[2] + self.origin - z) * cos(a)
@@ -366,8 +415,8 @@ class Scene:
                         halo,
                         (True,),
                         i
-                        * (0.856 if m == "truck" else w / 2 - (0.286 if m in ("sedan", "sport") else 0.125)),
-                        0.674 if m == "truck" else 0.662 if m == "sport" else 0.77,
+                        * (0.856 if m == "truck" else w / 2 - (0.286 if m in ("sedan", "sport", "poyraz") else 0.125)),
+                        0.674 if m == "truck" else 0.662 if m in ("sport", "poyraz") else 0.77,
                         l / 2 + 0.11,
                         parent=parent,
                     )
@@ -382,10 +431,51 @@ class Scene:
                 shadow, (w * 1.46, l * 1.27), x, ground(x, z, self.seed), z, a, p * 0.79, c["roll"] * 0.6
             )
 
+    def encounters(self, w, me):
+        time = w["tick"] / 60
+        light = OFF
+        for camp in w.get("camps", {}).values():
+            if dist(camp, me) > 205:
+                continue
+            x, z, side = camp["x"], camp["z"], camp["side"]
+            for u, v, _, _, angle in barricades(camp):
+                self.draw(expedition, ("stakes",), u, ground(u, v, self.seed), v, angle)
+            if camp["members"]:
+                for offset in (-5, 4):
+                    u, v = x + side * 1.71, z + offset
+                    self.draw(expedition, ("standard",), u, ground(u, v, self.seed), v, -side * pi / 2)
+            u, v = x + side * 4.92, z - 2.69
+            y = ground(u, v, self.seed)
+            self.draw(expedition, ("firepit",), u, y, v)
+            if camp["members"]:
+                light = u, y + 0.87, v - self.origin, 2.1 + 0.37 * sin(10 * time)
+                for j in range(7):
+                    a = j * 2.4
+                    self.draw(flame, (True,), u + 0.25 * cos(a), y + 0.22 + 0.11 * sin(11 * time + a),
+                              v + 0.25 * sin(a), a + time, sin(a + time * 6) * 0.45, cast=False)
+        self.uniform("firepit", *light)
+        t = w.get("tornado")
+        if t and dist(t, me) < 380:
+            x, z = t["x"], t["z"]
+            y = ground(x, z, self.seed)
+            for outer in (False, True):
+                self.draw(funnel, (outer,), x, y, z, cast=False)
+            for j in range(round(3 * t["strength"])):
+                angle = time * t["side"] * (1.4 + j * 0.37)
+                self.draw(debris, (), x, y + 1.2 * sin(angle) + j * 1.2, z, angle, cast=False)
+
     def items(self, w, me):
+        for drop in w.get("cash_drops", {}).values():
+            if dist(drop, me) < 55:
+                y = drop["y"] + 0.29 + 0.055 * sin(w["tick"] * 0.044)
+                self.draw(banknotes, (), drop["x"], y, drop["z"], w["tick"] * 0.022)
         carried = {p["hold"] for p in w["people"].values()}
+        pours = {p["hold"]: p["pour"] for p in w["people"].values() if p.get("pour")}
+        necks = {}
         for i, o in w["items"].items():
             if dist(o, me) > 65:
+                continue
+            if i == me["hold"] and o["slot"] in customs.STICKERS:
                 continue
             args = o["model"], o["slot"]
             if "blast" in o:
@@ -405,6 +495,8 @@ class Scene:
                 )
             if o["slot"] == "motor":
                 args += (o.get("cylinders", FACTORY[o["model"]]),)
+            if o.get("diesel"):
+                args = (o["model"], o["slot"], o.get("cylinders"), True)
             self.prepare(art.component, args)
             u, v, j, dy, width, depth = self.bounds[args]
             x, y, z, a = o["x"], o["y"], o["z"], o["a"]
@@ -426,25 +518,57 @@ class Scene:
                     )
                 self.draw(art.component, args, x, y, z, a, tilt)
                 continue
-            if i in carried or o.get("weld") or "launch" in o:
+            roll = o.get("roll", 0)
+            half_height = dy + v
+            wheel = o["slot"].startswith("wheel")
+            if wheel:
                 v, j = rotate(v, j, tilt)
-                y -= v
+                u, v = rotate(u, v, roll)
             else:
+                u, v = rotate(u, v, roll)
+                v, j = rotate(v, j, tilt)
+            y -= v
+            if not (i in carried or o.get("weld") or o.get("stowed") or "launch" in o):
                 if not o.get("cargo"):
                     self.draw(
                         shadow, (width * 1.20 + 0.29, depth * 1.21 + 0.29), x, ground(x, z, w["seed"]), z, a
                     )
-                y += dy + 0.007
-            self.draw(
-                art.component,
-                args,
-                x - u * cos(a) + j * sin(a),
-                y,
-                z - j * cos(a) - u * sin(a),
-                a,
-                tilt,
-                lights=(0.0, 0.0, 0.0, o.get("rust", 1.0)),
-            )
+                height = half_height * abs(cos(roll)) + width * 0.5 * abs(sin(roll))
+                if not wheel:
+                    height = height * abs(cos(tilt)) + depth * 0.5 * abs(sin(tilt))
+                y += height + 0.007
+            x, z = x - u * cos(a) + j * sin(a), z - j * cos(a) - u * sin(a)
+            if pours and o["slot"] in ("fuel", "coolant", "oil"):
+                cx, cy = rotate(0.122, 0.298, roll)
+                cy, cz = rotate(cy, 0, tilt)
+                cx, cz = rotate(cx, cz, a)
+                necks[i] = x + cx, y + cy, z + cz
+            parent = None
+            if wheel and roll:
+                # Spin around the axle even when the wheel is lying flat.
+                parent = matrix(x, y, z - self.origin, a, 0, roll)
+                x = y = z = a = roll = 0
+            tint = (0.0, 0.0, 0.0, o.get("rust", 1.0))
+            if o.get("sticker") in self.photos:
+                tint += OFF + self.sticker(o["sticker"], o["model"], o["slot"])
+            self.draw(art.component, args, x, y, z, a, tilt, roll, parent, lights=tint)
+        for key, slot, ident, mode in pours.values():
+            start = necks.get(ident)
+            if not start or (mode in ("drain", "fill") and key not in w["cars"]):
+                continue
+            end = necks.get(key) if mode in ("send", "take") else attached(w["cars"][key], slot)
+            if not end:
+                continue
+            if mode in ("drain", "take"):
+                start, end = end, start
+            dx, dy, dz = (b - a for a, b in zip(start, end))
+            length = hypot(dx, dy, dz)
+            if 0.01 < length < 1.6:
+                x, y, z = start
+                frame = matrix(x, y, z - self.origin, atan2(dx, -dz), -atan2(hypot(dx, dz), dy))
+                parent = r.matrix_multiply(r.matrix_scale(1, length, 1), frame)
+                self.draw(transfer_tube, (slot,), 0, 0, 0, parent=parent, cast=False)
+                self.draw(transfer_tube, ("bubble",), 0, (w["tick"] % 24) / 24, 0, parent=parent, cast=False)
 
     def fallen(self, w, me):
         for body in w.get("bodies", {}).values():
@@ -486,9 +610,18 @@ class Scene:
         )
         parent = matrix(x, y, z - self.origin, a, p)
         if t.get("box"):
-            self.draw(
-                haul.ramp, (t["ramp"],), 0, haul.DECK, 5.11, 0, 0.338 if t["ramp"] else -pi / 2, parent=parent
-            )
+            if t["ramp"]:
+                foot = t.get("foot_y", y)
+                top = haul.deck_height(t, haul.HINGE, foot)
+                drop = top - foot
+                slope = atan2(drop, haul.RAMP_RUN)
+                stretch = hypot(drop, haul.RAMP_RUN) / haul.RAMP_LENGTH
+                hx, _, hz = world(t, 0, 0, haul.HINGE)
+                hinge = matrix(hx, top, hz - self.origin, a)
+                transform = r.matrix_multiply(r.matrix_scale(1, 1, stretch), matrix(0, 0, 0, 0, slope))
+                self.draw(haul.ramp, (True,), 0, 0, 0, parent=r.matrix_multiply(transform, hinge))
+            else:
+                self.draw(haul.ramp, (False,), 0, haul.DECK, haul.HINGE, 0, -pi / 2, parent=parent)
         for side in (-1, 1):
             for j in (1.744, 2.869):
                 self.draw(haul.tyre, (side, near), side * 1.075, 0.45, j, 0, t["spin"], 0, parent)
@@ -520,7 +653,7 @@ class Scene:
             self.material.maps[2].texture = self.mirror.texture
         carrier = trailer or c
         heading = carrier["a"]
-        tail = (5.11 if trailer.get("box") else 3.57) if trailer else MODELS[m][2] * 0.5
+        tail = (haul.HINGE if trailer.get("box") else 3.57) if trailer else MODELS[m][2] * 0.5
         high = (2.56 if trailer.get("box") else 1.87) if trailer else PROFILE[m][2] + 0.46
         x, y, z = world(carrier, 0, high - tail * sin(carrier["pitch"]), tail + 0.23)
         z -= self.origin
@@ -737,9 +870,13 @@ class Scene:
         dusk = 1.0 - clamp((sun[1] - 0.02) * 2.03, 0, 1)
         self.day = day
         conditions = weather.conditions(w["seed"], w["tick"])
+        dust = weather.dust(w["seed"], w["tick"], me["x"], me["z"])
+        t = w.get("tornado") or {}
+        strength = t.get("strength", 0) if t and dist(t, me) < 380 else 0
         for program in (self.sky, self.shader, self.rear):
             self.uniform("climate", *conditions[:4], program=program)
             if program is not self.rear:
+                self.uniform("hazard", dust, strength, t.get("side", 1), 0, program=program)
                 self.uniform(
                     "squall",
                     conditions.time,
@@ -808,8 +945,9 @@ class Scene:
         self.skins = {}
         self.opaque, self.panes, self.casters, self.decals = [], [], [], []
         driven = w["cars"].get(me["car"])
-        display_mirror = driven and not driven["flip"] and (self.wide_mirror or driven["gear"] < 0)
-        interior = driven if not third or display_mirror else None
+        inside = driven if me["seat"] != ROOF else None
+        display_mirror = inside and not driven["flip"] and (self.wide_mirror or driven["gear"] < 0)
+        interior = inside if not third or display_mirror else None
         own = range(0)
         column = round((me["x"] - road(me["z"], self.seed)) / 256)
         indices = self.terrain(me["z"], distance, level, column)
@@ -845,40 +983,65 @@ class Scene:
             for k, t in w["doors"].items():
                 dx, dz, a, _ = leaf(k, t)
                 self.draw(art.door_geo, (k,), dx, 0, dz, a)
-        for c in w["cars"].values():
+        preview = sticker_preview(w, me)
+        for cid, c in w["cars"].items():
+            if preview and preview[0] == cid:
+                c = preview[1]
             distance_car = dist(c, me)
             if distance_car < min(distance, 265):
                 first = len(self.opaque)
-                self.car(c, distance_car, display_mirror and c is driven and not third)
+                swivel = next((q["a"] - c["a"] for q in w["people"].values()
+                               if q["seat"] == ROOF and w["cars"][q["car"]] is c), 0) if ROOF in c["parts"] else 0
+                self.car(c, distance_car, display_mirror and c is driven and not third, swivel)
                 if c is interior:
                     own = range(first, len(self.opaque))
+                age = (w["tick"] - c.get("blast_tick", -600)) / 60
+                if distance_car < 100 and (c.get("runaway") or age < 2.4):
+                    burst = age < 2.4
+                    x, y, z = world(c, 0, 1.1, -MODELS[c["model"]][2] * 0.32)
+                    for j in range(14):
+                        t = (age - j * 0.045) / 1.8 if burst else (w["tick"] / 75 + j / 14) % 1
+                        if 0 <= t < 1:
+                            radius = (0.3 + t * 2.6) if burst else 0.52 * t
+                            hot = burst and t < 0.27
+                            size = int(5 * min(1 - t, t + 0.28)) + int(burst)
+                            self.draw(plume, (size, hot, j % 2), x + cos(j * 4) * radius + t,
+                                      y + t * (6 if burst else 3), z + sin(j * 4) * radius, j + t, t, cast=False)
         for t in w.get("trailers", {}).values():
             if dist(t, me) < 260:
                 self.trailer(w, t, dist(t, me) < 35)
+        self.encounters(w, me)
         self.items(w, me)
         self.fallen(w, me)
         for q in (*w["people"].values(), *w.get("zombies", {}).values()):
             if q.get("dead") or (q.get("enemy") and dist(q, me) > 95):
                 continue
             first = q is me and not (third and me["car"])
+            if first and w["items"].get(q["hold"], {}).get("slot") in customs.STICKERS:
+                continue
             if (first and look > -0.42 and not q.get("target")) or dist(q, me) > distance:
                 continue
             wheel = None
             if q["car"]:
                 c = w["cars"][q["car"]]
-                sx, sy, sz = SLOTS[c["model"]][q["seat"]]
+                sx, sy, sz = seat_base(c["model"], q["seat"])
                 if q["seat"] == "seat_0":
                     wheel = (cabin(c["model"])[0] + 0.484 - sz, -c["turn"] * 4)
                 py = c["y"] + (cabin(c["model"])[2] + 0.054) * 0.5 * (1 - cos(c["flip"]))
                 parent = matrix(
                     c["x"], py, c["z"] - self.origin, c["a"], c["pitch"], c["roll"] + c["flip"] + rocking(c)
                 )
-                root = r.matrix_multiply(matrix(sx, sy - 0.43, sz), parent)
+                # Leave breathing room under low roofs even on the first frame of entry.
+                base = sy - 0.43 if q["seat"] == ROOF else min(sy - 0.43, cabin(c["model"])[2] - 1.57)
+                yaw = q["a"] - c["a"] if q["seat"] == ROOF or q["hold"] else 0
+                root = r.matrix_multiply(matrix(sx, base, sz, yaw), parent)
             else:
                 root = matrix(q["x"], q["y"], q["z"] - self.origin, q["a"])
+                if q.get("champion"):
+                    root = r.matrix_multiply(r.matrix_scale(1.25, 1.12, 1.18), root)
                 self.draw(shadow, (0.83, 0.51), q["x"], q["y"], q["z"], q["a"])
             phase = q.get("stride", 0)
-            sit = q.get("sit", float(bool(q["car"])))
+            sit = 1.0 if q["car"] else q.get("sit", 0.0)
             sit = sit * sit * (3 - 2 * sit)
             duck = 1.0 if q["car"] else clamp((1.65 - q["height"]) / 0.61, 0, 1)
             held = w["items"].get(q["hold"], {})
@@ -895,6 +1058,7 @@ class Scene:
                 breath=sin(w["tick"] * 0.041),
                 hand_side=q.get("hand_side", 0),
                 wheel=wheel,
+                pov=first,
                 weapon=(held["slot"], held.get("tilt", 0)) if gun else None,
             )
             parts = list(parts)
@@ -903,7 +1067,7 @@ class Scene:
             if q.get("enemy"):
                 swing = clamp(1 - abs(q["attack"] - 1.0) * 3.8, 0, 1)
                 self.draw(club, (), *q["target"], 0, -0.28 - 1.52 * swing, 0, parent=root)
-            self.draw(skin, (first, bool(q.get("enemy"))), 0, 0, 0, parent=root)
+            self.draw(skin, (first, bool(q.get("enemy")), bool(q.get("champion"))), 0, 0, 0, parent=root)
             transform = self.opaque[-1][1]
             self.skins[id(transform)] = r.ffi.new(
                 "float[]", [v for row in palette(parts) for v in row] + [0] * 4
@@ -941,10 +1105,19 @@ class Scene:
             if lamps != state:
                 self.uniform("lamps", *lamps[:4])
                 if len(lamps) > 4 or (state and len(state) > 4):
-                    self.uniform("finish", *(lamps[4:] or OFF))
+                    self.uniform("finish", *(lamps[4:8] or OFF))
+                if len(lamps) > 8:
+                    self.material.maps[3].texture = self.photos[lamps[8]]
+                    self.uniform("stickerUV", *lamps[9:])
+                elif state and len(state) > 8:
+                    self.material.maps[3].texture = r.Texture()
+                    self.uniform("stickerUV", *OFF)
                 state = lamps
             self.bind_skin(mat, self.shader)
             r.draw_mesh(mesh, self.material, mat)
+        if state and len(state) > 8:
+            self.material.maps[3].texture = r.Texture()
+            self.uniform("stickerUV", *OFF)
         r.rl_disable_depth_mask()
         for mesh, mat in self.decals:
             r.draw_mesh(mesh, self.material, mat)
@@ -974,6 +1147,63 @@ class Scene:
         return cam
 
 
+def banknotes():
+    g = Geo()
+    g.chamfer(0, 0, 0, 0.35, 0.092, 0.18, 0.009, 0x568252)
+    for y in (-0.025, 0, 0.025):
+        g.box(0, y, 0, 0.352, 0.005, 0.181, 0xD4E5A6)
+    g.box(0, 0, 0, 0.077, 0.101, 0.185, 0xFFCC44, 252)
+    g.rod((0, 0.092, 0), (0, 0.196, 0), 0.08, 0xFFBF32, 16, 252, 0.0)
+    return g
+
+
+def transfer_tube(slot):
+    g = Geo()
+    if slot == "bubble":
+        g.rod((0, 0, 0), (0, 0.06, 0), 0.014, 0xE6DBA4)
+    else:
+        tint = {"fuel": 0xE69A30, "coolant": 0x47C7C2, "oil": 0x452812}[slot]
+        g.rod((0, 0, 0), (0, 1, 0), 0.013, tint)
+        for y in (0, 0.92):
+            g.rod((0, y, 0), (0, y + 0.08, 0), 0.02, 0x323432)
+    return g
+
+
+def expedition(name):
+    return sport.panel(name, model="expedition")
+
+
+def funnel(outer):
+    g = Geo()
+    rings = []
+    for i in range(41):
+        h = (i / 40) ** 1.65 * 118 - 2
+        x = 1.75 * sin(h * 0.074) + h * 0.084
+        radius = 3.2 + 0.143 * h + 0.000026 * h ** 3
+        if outer:
+            radius = radius * 1.29 + 9 * max(0, 1 - h / 13) ** 2
+        ring = []
+        for j in range(44):
+            a = j * pi / 22
+            r = radius * (1 + 0.042 * sin(a * 3 + h * 0.3) + 0.039 * cos(a * 5 - h * 0.32))
+            ring.append((x + cos(a) * r, h, r * sin(a)))
+        if rings:
+            g.bridge(rings[-1], ring, 0x7B6553, 219 if outer else 218, False)
+        rings.append(ring)
+    return g
+
+
+def debris():
+    rng = Random(83)
+    g = Geo()
+    for _ in range(42):
+        a, radius = rng.uniform(0, 2 * pi), rng.uniform(4, 12)
+        size = rng.uniform(0.045, 0.32)
+        g.box(radius * cos(a), rng.uniform(0.3, 11), radius * sin(a), size, size * 0.45,
+              size * 1.66, rng.choice((0x775238, 0x392C23, 0x524840)), a=a)
+    return g
+
+
 def rain_batch(level):
     rng = Random(716)
     g = Geo()
@@ -996,6 +1226,14 @@ def club():
 def rocking(c):
     t = c.get("shake", 0)
     return c.get("kick", 0) * 0.021 * t * sin((0.46 - t) * 34)
+
+
+def plume(size, hot, variant):
+    g = Geo()
+    color = (0xFF6114, 0xFFD853) if hot else (0x36393C, 0x505455)
+    d = 0.25 + size * 0.39
+    g.chamfer(0, 0, 0, d, d * 0.91, d, d * 0.29, color[variant], 252 if hot else 255)
+    return g
 
 
 def flame(vertical):

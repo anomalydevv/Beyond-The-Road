@@ -62,20 +62,23 @@ def walk(seed, limit):
             or blocked(w, a / 2 - 0.045, b / 2 - 0.045)
         }
 
-    action(w, p, "use")
+    action(w, p, "take")
+    action(w, p, "release")
     for _ in range(50):
         advance([])
     walls = walkable()
     for x in (-12, 12):
         go(x, 4)
         face(x, 1.35, 7)
-        action(w, p, "use")
+        action(w, p, "take")
+        action(w, p, "release")
         for _ in range(52):
             advance([])
     for x in (-2, 2):
         go(x, -10)
         face(x, 1.35, -13)
-        action(w, p, "use")
+        action(w, p, "take")
+        action(w, p, "release")
         for _ in range(112):
             advance([])
     assert w["doors"]["left"] == w["doors"]["right"] == 1
@@ -116,19 +119,21 @@ def walk(seed, limit):
             for _ in range(500):
                 if not p.get("pour"):
                     break
-                advance([])
+                advance(["flow"])
             assert not p.get("pour")
             if p["hold"]:
                 action(w, p, "drop")
         if p["hold"]:
             raise AssertionError((p, o))
     assert set(car["parts"]) == set(SLOTS[car["model"]])
+    assert car["cylinders"] == 4 and car["health"] == 78
+    initial_health = car["health"]
     action(w, p, "enter")
     action(w, p, "ignition")
     action(w, p, "up")
     for _ in range(360):
         advance(["gas"])
-    assert car["z"] < -24 and car["health"] == 100 and dist(p, car) < 1
+    assert car["z"] < -24 and car["health"] == initial_health and dist(p, car) < 1
     print(
         "Walkthrough:",
         seed,

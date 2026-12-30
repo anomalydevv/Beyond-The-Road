@@ -4,7 +4,10 @@ from itertools import pairwise
 
 from . import landscape, workshop
 from .layout import (
+    GARAGE_VENDOR,
     POSTS,
+    biome,
+    bridge_distance,
     WALLS,
     ground,
     nearby,
@@ -19,8 +22,36 @@ from .workshop import door_geo
 __all__ = ["chassis", "component", "desert", "desert_steps", "door_geo", "garage"]
 
 
+def kiosk(g):
+    x, z = GARAGE_VENDOR
+    # Turn the roadside counter to face the garage exit.
+    start = len(g.v)
+    landscape.counter(g, 0, 0, -10.55, TEAL)
+    for i in range(start, len(g.v), 3):
+        g.v[i], g.v[i + 2] = x - g.v[i], z - g.v[i + 2]
+        g.n[i], g.n[i + 2] = -g.n[i], -g.n[i + 2]
+    b = g.box
+    b(x, 1.21, z - 1.07, 4.4, 2.42, 0.12, 0x244748)
+    b(x, 0.72, z + 1.08, 4.14, 0.042, 0.035, GOLD)
+    for sign in (-1, 1):
+        b(x + sign * 2.1, 1.29, z + 0.77, 0.09, 2.58, 0.09, IRON)
+        for row in range(3):
+            b(x + sign * 1.32, 1.02 + row * 0.38, z - 0.83, 1.48, 0.045, 0.42, 0xA77443)
+            for col in range(6):
+                color = (ORANGE, GOLD, TEAL, SILVER, 0xB1432C)[(col + row) % 5]
+                b(x + sign * (0.78 + 0.213 * col), 1.19 + row * 0.38, z - 0.81, 0.15, 0.29, 0.21, color)
+    for i in range(-6, 7):
+        tint = ORANGE if i % 2 else IVORY
+        b(x + i * 0.38, 2.54, z + 0.1, 0.38, 0.095, 2.95, tint)
+        b(x + i * 0.38, 2.42, z + 1.55, 0.38, 0.21, 0.045, tint)
+    b(x, 2.8, z + 1.55, 3.35, 0.66, 0.12, IRON)
+    g.lettering("MARKET", x, 2.8, z + 1.617, 0.096, GOLD, False, 252)
+    b(x, 2.44, z + 0.23, 2.4, 0.08, 0.22, WHITE, 252)
+
+
 def garage():
     g = Geo()
+    kiosk(g)
     B, R = g.box, g.rod
     B(0, -0.105, 0, 36, 0.22, 26, 0xBEC3BD, 253)
     B(0, -0.12, -18, 35, 0.22, 10, 0xB3B0A6, 248)
@@ -143,10 +174,12 @@ def desert_steps(index, seed, detail=1, column=0):
         stop(n, seed)[2] for n in nearby(start + 128) if start - 28 < stop(n, seed)[2] < start + 284
     ]
     if sites and abs(centre) < 512 and detail >= 0:
-        bands = sorted(set(bands).union({side * v for side in (-1, 1) for v in range(8, 33, 2)}))
+        bands = sorted(set(bands).union({side * v for side in (-1, 1) for v in (7, *range(8, 33, 2))}))
     z = start
     while z < start + 256:
         step = 16 if detail < 0 else 2 if z % 8 or any(abs(z - k) <= 32 for k in sites) else 8
+        if bridge_distance(z) <= 56:
+            step = 2
         step = min(step, start + 256 - z)
         yield
         for i, j in pairwise(bands):
@@ -155,13 +188,26 @@ def desert_steps(index, seed, detail=1, column=0):
             elif i == -4.6:
                 c = 0x495057
             elif abs(i) == 6 and j == -4.6 or i == 4.6:
-                c = 0xB8A383
+                c = (0xB8A383, 0x878570, 0xACBACA)[biome(z)]
             else:
-                c = 0xE6B675
+                c = (0xE6B675, 0x759553, 0xE0EBF2)[biome(z)]
             strip(i, j, z, step, c, -0.025 if i != -4.6 else -0.006)
         if z >= -16 or abs(centre) > 2304 or detail < 0:
             z += step
             continue
+        if bridge_distance(z + 1) < 32:
+            for side in (-1, 1):
+                edge = side * 5.45
+                x, y, d = path(z + 1, edge, 0)
+                g.box(x, y + 0.53, d, 0.23, 1.14, 0.23, IRON)
+                g.box(x, y + 1.12, d, 0.25, 0.14, 0.25, GOLD, 250)
+                for h in (0.41, 1.02):
+                    g.rod(path(z, edge, h), path(z + 2, edge, h), 0.095, SILVER, 6)
+                a, b = (0, 5.2) if z % 4 else (5.2, 0)
+                g.rod(path(z, edge, a), path(z + 2, edge, b), 0.14, 0x963E25, 6)
+                g.rod(path(z, edge, 5.2), path(z + 2, edge, 5.2), 0.16, 0xAE4827, 6)
+                if side == 1 and z % 8 == 0:
+                    g.rod(path(z, edge, 5.2), path(z, -edge, 5.2), 0.12, IRON, 6)
         for a in (-4.21, 4.1):
             strip(a, a + 0.105, z, step, 0xF5E5C5, 0.005)
         if z % 8 < 4:

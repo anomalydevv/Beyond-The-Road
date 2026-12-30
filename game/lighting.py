@@ -105,7 +105,7 @@ void main(){
 SKY = (
     """#version 330
 out vec4 finalColor;
-uniform vec4 screen, direction, skySun, climate, squall;
+uniform vec4 screen, direction, skySun, climate, squall, hazard;
 """
     + COMMON
     + """
@@ -161,6 +161,10 @@ void main(){
             sky+=vec3(.7,.80,1.)*fade*squall.y*(2.6*core+.54*exp(-abs(offset)*7.))*step(0.,cos(bearing-squall.w));
         }
     }
+    if(hazard.x>0.){
+        float streak=noise(ray.xy*vec2(8.,56.)+vec2(squall.x*3.,0.));
+        sky=mix(sky,vec3(.91,.62,.34)*(.14+.86*day),hazard.x*(.82+.15*streak));
+    }
     finalColor=vec4(sky,1.);
 }"""
 )
@@ -177,8 +181,9 @@ in vec2 panelUV;
 out vec4 finalColor;
 uniform vec4 eyeDay, sunFog, sunDir, carPose, carSize, lamps;
 uniform vec4 beams[4], pairs[4], pitches;
-uniform vec4 centre, keyLight, stopLight;
-uniform sampler2D texture0, rearView;
+uniform vec4 centre, keyLight, stopLight, firepit, hazard;
+uniform sampler2D texture0, rearView, stickerMap;
+uniform vec4 stickerUV;
 uniform vec4 mirrors, finish, climate, squall;
 """
     + COMMON
@@ -236,6 +241,24 @@ void main(){
         }
         vec3 rear=texture(rearView,clamp(vec2(.5-q.x,.5+q.y),.005,.995)).rgb;
         finalColor=vec4(rear*vec3(.845,.913,.963)+vec3(.038,.058,.064),1.);
+        return;
+    }
+    if(tag==218. || tag==219.){
+        float h=local.y;
+        vec2 axis=local.xz-vec2(1.75*sin(h*.074)+h*.084,0.);
+        float a=atan(axis.y,axis.x)+hazard.z*(h*.094-squall.x*(tag==219.?1.59:1.26));
+        vec2 swirl=vec2(cos(a),sin(a));
+        vec2 f=swirl*6.+vec2(.21,-.89)*(h-squall.x*3.);
+        float billow=.48*noise(f*.36)+.33*noise(f)+.19*noise(f*3.6);
+        float band=.5+.5*sin(6.*a+billow*8.+h);
+        float light=.34+.31*billow+.1*band+.18*dot(normalize(axis),vec2(.63,.77));
+        vec3 tint=mix(vec3(.68,.49,.32),vec3(.56,.61,.68),smoothstep(0.,18.,h));
+        tint*=light*(.31+.69*eyeDay.w)+.18*squall.y;
+        float fade=(1.-smoothstep(57.,115.,h))*(1.-smoothstep(190.,375.,length(pos-eyeDay.xyz)));
+        float density=tag==218.?.64+.33*billow:(.1+.54*billow)*smoothstep(.17,.73,billow);
+        float rim=abs(dot(normalize(norm),normalize(eyeDay.xyz-pos)));
+        density*=smoothstep(.04,.72,rim+.21*(billow-.52));
+        finalColor=vec4(tint,fade*density*hazard.y);
         return;
     }
     if(tag==233.){
@@ -311,6 +334,15 @@ void main(){
         base=mix(base,mix(vec3(.48,.209,.096),vec3(.202,.085,.04),smoothstep(.64,.78,p)),rust);
         dust=1.-smoothstep(.13,.84,local.y);
         base=mix(base,vec3(.579,.377,.221),.11*dust)+grain*.044*near;
+        if(stickerUV.z!=0.){
+            vec2 q=stickerUV.x==0.?local.xz:local.zy;
+            vec2 st=(q-stickerUV.xy)*stickerUV.zw+.5;
+            if(all(greaterThanEqual(st,vec2(0.))) && all(lessThanEqual(st,vec2(1.)))){
+                vec4 ink=texture(stickerMap,st);
+                base=mix(base,ink.rgb,ink.a);
+                rust*=1.-ink.a;
+            }
+        }
         gloss=(1.-rust)*.335;
     }else if(tag==253.){
         vec2 p=abs(n.y)>.7?local.xz:vec2(abs(n.x)>.7?local.z:local.x,local.y);
@@ -391,6 +423,28 @@ void main(){
         base*=1.-.83*smoothstep(.55,1.,radius);
         base+=vec3(.23,.16,.07)*pow(max(0.,1.-abs(radius-.84)*14.),2.);
         gloss=.27;
+    }else if(tag>=221. && tag<=225.){
+        // UVs follow the dominant face axis, including the sides of a house.
+        vec2 q=abs(n.y)>.62?local.xz:(abs(n.x)>.65?local.zy:local.xy);
+        if(tag==224.){
+            base*=.925+.13*noise(q*2.6)+.065*grain*near;
+            base*=1.-.09*smoothstep(.62,.95,noise(q*vec2(8.,.72)));
+        }else if(tag==222. || tag==223.){
+            vec2 tile=q*(tag==222.?vec2(2.7,6.6):vec2(2.45,3.85));
+            tile.x+=.5*mod(floor(tile.y),2.);
+            vec2 edge=.5-abs(fract(tile)-.5);
+            float grout=1.-smoothstep(.012,.05,min(edge.x,edge.y));
+            base*=.8+.33*hash(floor(tile))+.088*grain*near;
+            base=mix(base,tag==222.?vec3(.66,.57,.46):base*.33,grout*near);
+            if(tag==223.)base*=.79+.21*fract(tile.y);
+        }else{
+            if(tag==221.)q=q.yx;
+            float board=floor(q.y*4.6);
+            float rings=q.y*130.+6.*noise(q*vec2(1.4,11.))+1.8*sin(q.x*4.);
+            base*=.82+.24*hash(vec2(board,1.))+.07*sin(rings)*near+.08*grain*near;
+            base*=1.-.39*(1.-smoothstep(.01,.056,fract(q.y*4.6)))*near;
+            gloss=.058;
+        }
     }else if(tag==242.){
         base*=.79+.31*noise(uv*vec2(16.,2.5));
     }else if(tag==241.){
@@ -464,6 +518,10 @@ void main(){
         }
         light=mix(light,hall,indoor);
     }
+    if(firepit.w>0.){
+        vec3 L=firepit.xyz-pos;
+        light+=vec3(1.,.35,.054)*firepit.w*(.26+.74*max(0.,dot(n,normalize(L))))/(1.+.38*dot(L,L));
+    }
     if(stopLight.w>0.){
         vec3 L=stopLight.xyz-pos;
         L.x=sign(L.x)*(abs(L.x)-2.62);
@@ -514,6 +572,12 @@ void main(){
     float fog=mix(haze,1.,smoothstep(.72,.96,depth));
     vec3 mist=mix(horizon(day,dusk),mix(vec3(.04,.06,.105),vec3(.62,.696,.755),day),climate.x);
     fog=max(fog,1.-exp(-max(0.,d-7.)*climate.y*(.004+.009*climate.z)));
+    if(hazard.x>0.){
+        float grit=noise(wp.xz*.23+vec2(squall.x*3.,0.));
+        float veil=1.-exp(-max(0.,d-2.)*hazard.x*(.027+.019*grit));
+        mist=mix(mist,vec3(.91,.62,.34)*(.14+.86*day),hazard.x);
+        fog=max(fog,veil);
+    }
     finalColor=vec4(mix(rgb,mist,fog),alpha);
 }"""
 )

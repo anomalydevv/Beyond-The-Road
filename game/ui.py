@@ -4,13 +4,19 @@ from pathlib import Path
 
 import pyray as r
 
-from . import devices, haul, survival, weather
+from . import carry, customs, devices, disasters, haul, survival, weather
 from .interaction import cabin_target, ray, seat_eye, sockets
 from .interaction import label as part_label
 from .layout import (
     FLUIDS,
+    GARAGE_VENDOR,
+    CAPS,
+    CAN_CAPS,
+    BIOMES,
+    biome,
     MODELS,
     NAMES,
+    ROOF,
     STOPS,
     cabin,
     clamp,
@@ -24,8 +30,9 @@ from .layout import (
     stop,
 )
 from .layout import PROFILE as DIMENSIONS
+from .physics import RECOVERY_TIME
 from .render import col
-from .sim import aim, fault, hint, nearest
+from .sim import aim, fault, hint, nearest, recipient, sticker_preview
 from .version import VERSION
 
 AMBER = 0xFFB34C
@@ -50,7 +57,7 @@ KEYS = {
     "fill": "R",
     "guide": "P",
     "ignition": "I",
-    "lights": "L",
+    "lights": "H",
     "up": "UP",
     "down": "DOWN",
     "hand": "SPACE",
@@ -58,44 +65,46 @@ KEYS = {
     "reset": "T",
     "weld": "Z",
     "boost": "N",
-    "ramp": "H",
-    "winch": "Y",
+    "ramp": "L",
+    "secure": "Y",
     "snap": "V",
     "wrench": "X",
     "power": "Q",
     "map": "TAB",
     "mirror": "J",
+    "park": "U",
 }
 LABELS = [
     "İleri / Gaz",
     "Geri / Fren",
     "Sol",
     "Sağ",
-    "Koş",
+    "Koş / Manuel debriyaj",
     "Eğil",
     "Zıpla",
     "Etkileşim / Tak",
     "Parça sök",
     "Araca bin / İn",
     "Bırak",
-    "Doldur / Dorse",
+    "Dolum (basılı tut) / Dorse",
     "Parça rehberi",
     "Kontak",
     "Farlar",
     "Vites artır",
     "Vites düşür",
-    "El freni",
+    "El freni (basılı tut)",
     "Kamera",
     "Aracı düzelt",
     "Kaynak / Sök",
     "Nitro",
     "Dorse rampası",
-    "Araç vinci",
+    "Araç bağlarını tak / çöz",
     "Yüzeye hizala",
     "İngiliz anahtarı",
     "Araç şalteri",
     "Mini harita",
     "Geniş dikiz aynası",
+    "Park frenini çek / bırak",
 ]
 
 
@@ -127,7 +136,7 @@ def outlines(w, p, cam, origin, scale):
                 "rear": (width * 0.42, (roof - waist) * 0.46, -back * 0.5),
                 "hood": (width * 0.404, 0, (length / 2 + f) * 0.49),
                 "motor": (0.33, 0.26, 0.32),
-                "seat": (0.223, 0.384, 0.195),
+                "seat": (0.38, 0, 0.38) if s == ROOF else (0.223, 0.384, 0.195),
                 "battery": (0.167, 0.119, 0.107),
                 "radiator": (0.397, 0.237, 0.04),
                 "lamp": (0.153, 0.093, 0),
@@ -136,8 +145,8 @@ def outlines(w, p, cam, origin, scale):
                 if m == "truck"
                 else (
                     width * 0.43,
-                    0.277 if m not in ("sedan", "sport") else 0,
-                    0.39 if m in ("sedan", "sport") else 0,
+                    0.277 if m not in ("sedan", "sport", "poyraz") else 0,
+                    0.39 if m in ("sedan", "sport", "poyraz") else 0,
                 ),
             }
             u, v, j = dims.get(k, (0.10, 0, 0.10))
@@ -168,8 +177,39 @@ def outlines(w, p, cam, origin, scale):
             r.draw_circle_lines(round(mid.x), round(mid.y), max(5.0, 9 * scale), color)
 
 
+def driving_tip(c, key, guide):
+    """Manual gearbox advice based on what is happening under load."""
+    if not c["running"] or c["flip"]:
+        return ""
+    if c["pitch"] < -0.075 and c["speed"] > 3:
+        if c.get("clutch") or not c["gear"]:
+            return "Motor freni için viteste kal ve debriyajı bırak"
+        return "Gazı kes • Hızlanıyorsan frenle, sonra vites küçült"
+    if c["pitch"] > 0.075 and c["gear"] >= 0 and c["speed"] < 9:
+        if c["gear"] > 1 and c["rpm"] < 2400:
+            return key("down") + "  Devir düştü • Bir vites küçült"
+        if abs(c["speed"]) < 1.2:
+            if not c["gear"]:
+                return key("up") + "  Kalkış için birinci vitese geç"
+            if c.get("clutch"):
+                return key("run") + " tuşunu bırak • Gazı koru"
+            if c.get("parked"):
+                if c.get("throttle") and c["rpm"] > 1500:
+                    return key("park") + "  Park frenini bırak • Gazı koru"
+                return key("gas") + "  Motor devrini yükselt"
+            if c["speed"] < -0.1:
+                return key("brake") + "  Dur • " + key("park") + " ile park frenini çek"
+            return key("gas") + "  Birinci viteste gazı koru"
+    if guide:
+        return f"Yokuşta kalkış • {key('park')} park freni, 1. vites, {key('gas')} gaz, sonra {key('park')} ile bırak"
+    return ""
+
+
 def defaults():
     return {
+        "nickname": "",
+        "lan_mode": 0,
+        "shared_folder": "",
         "keys": {k: getattr(r, "KEY_" + v) for k, v in KEYS.items()},
         "auto": False,
         "detail": 1,
@@ -251,7 +291,7 @@ class UI:
         self.fonts = []
         codes = (
             [i for i in range(32, 127) if i not in (123, 125)]
-            + [176, 199, 214, 220, 215, 231, 246, 252]
+            + [176, 177, 199, 214, 220, 215, 231, 246, 252]
             + list(map(ord, "ÇçĞğİıÖöŞşÜü•–’…"))
         )
         for f in ("segoeui", "segoeuib", "bahnschrift"):
@@ -334,7 +374,7 @@ class UI:
         )
         self.oldmouse = self.mouse
 
-    def button(self, label, x, y, w=390, h=48, value="", active=True):
+    def button(self, label, x, y, w=390, h=48, value="", active=True, thumbnail=None):
         i = self.count
         self.count += 1
         mx, my = self.mouse
@@ -349,6 +389,13 @@ class UI:
             self.line(x + w - 23, y + h / 2, x + w - 29, y + h / 2 + 6, 2, INK)
         else:
             self.rect(x, y, w, h, INK, 124)
+        if thumbnail:
+            scale = min(72 / thumbnail.width, (h - 2) / thumbnail.height)
+            tw, th = thumbnail.width * scale, thumbnail.height * scale
+            box = (self.x + (x + 41 - tw/2) * self.s, self.y + (y + (h-th)/2) * self.s,
+                   tw * self.s, th * self.s)
+            r.draw_texture_pro(thumbnail, (0, 0, thumbnail.width, thumbnail.height), box, (0, 0), 0, r.WHITE)
+            x, w = x + 77, w - 77
         self.text(
             label,
             x + 19,
@@ -490,10 +537,16 @@ class UI:
             side = 1 if a < 110 else -1 if a > 200 else side
             self.text(name, a + 10 * side, b - 9, 16, color, 1, 1 if side < 0 else 0, maxw=87)
 
-        marker(0, 0, "Garaj", PAPER, 1)
+        marker(0, 0, "Garaj", PAPER, -1)
+        marker(*GARAGE_VENDOR, "Satıcı", AMBER, 1)
         for n in nearby(focus["z"]):
             x, _, z, k = stop(n, w["seed"])
-            marker(x, z, STOPS[k], AMBER, -1 if n % 2 else 1)
+            camp = w.get("camps", {}).get(str(n))
+            hostile = camp and camp["members"]
+            marker(x, z, "Kabile" if hostile else STOPS[k], DANGER if hostile else AMBER, -1 if n % 2 else 1)
+        if t := w.get("tornado"):
+            marker(t["x"], t["z"], "Hortum", DANGER, 1)
+            self.line(*project(t["x"], t["z"]), *project(t["x"] + 5*t["vx"], t["z"] + 5*t["vz"]), 2, DANGER)
         for t in w["trailers"].values():
             if not t["tow"]:
                 marker(
@@ -526,8 +579,11 @@ class UI:
         r.end_scissor_mode()
         self.rect(26, 282, 256, 53, INK, 227)
         t = w["clock"]
+        climate = weather.conditions(w["seed"], w["tick"]).name
+        if weather.dust(w["seed"], w["tick"], p["x"], p["z"]) > 0.12:
+            climate = "Kum fırtınası"
         self.text(
-            f"{int(t):02d}:{int(t * 60) % 60:02d}   {weather.conditions(w['seed'], w['tick']).name}",
+            f"{int(t):02d}:{int(t * 60) % 60:02d}   {climate}",
             39,
             285,
             18,
@@ -559,6 +615,38 @@ class UI:
             return
         if map_open:
             self.minimap(w, p)
+            self.text(BIOMES[biome(p["z"])], 40, 310, 21, PAPER, 2)
+        storm = w.get("tornado")
+        if storm and dist(storm, p) < 230:
+            gap = dist(storm, p)
+            u, v = rotate(storm["x"] - p["x"], storm["z"] - p["z"], -p["a"])
+            direction = ("sağda" if u > 0 else "solda") if abs(u) > abs(v) else ("önde" if v < 0 else "arkada")
+            warning = "Garajdasın • İçeride kal" if weather.sheltered(p["x"], p["z"]) else (
+                "Çekim alanı • Hemen uzaklaş!" if gap < disasters.PULL_RADIUS else "Geçiş hattından uzaklaş"
+            )
+            self.rect(810, 24, 444, 66, INK, 231)
+            self.text(f"HORTUM   {gap:.0f} m  •  {direction}", 829, 29, 24, DANGER, 2)
+            self.text(warning, 829, 59, 19, PAPER, 1)
+        elif weather.dust(w["seed"], w["tick"], p["x"], p["z"]) > 0.12:
+            self.rect(814, 25, 438, 43, INK, 225)
+            self.text("Kum fırtınası • Görüş azalıyor", 833, 34, 22, AMBER, 2)
+        for group in w.get("camps", {}).values():
+            if group["members"] and dist(group, p) < 90:
+                count = len(group["members"])
+                alert = group["alert"] > w["tick"]
+                self.rect(477, 22, 326, 51, INK, 226)
+                self.text(f"Zombi kabilesi    •    {count} kaldı", 640, 27, 20, DANGER if alert else AMBER, 2, 0.5)
+                self.text("Peşindeler!" if alert else "Gürültüye duyarlılar", 640, 51, 16, PAPER, 1, 0.5)
+                break
+        else:
+            group = None
+        for enemy in w.get("zombies", {}).values():
+            if enemy.get("champion") and enemy["health"] > 0 and dist(enemy, p) < 24:
+                top = 77 if group else 22
+                self.rect(486, top, 308, 45, INK, 219)
+                self.text("Kabile reisi" if enemy.get("group") else "Muhafız", 640, top+4, 20, PAPER, 2, 0.5)
+                self.rect(500, top+33, 280 * enemy["health"] / 380, 5, DANGER)
+                break
         hp, food = round(p.get("hp", 100)), round(p.get("food", 100))
         if map_open or min(hp, food) < 35 or (not p["car"] and hp < 100):
             y = 342 if map_open else 26
@@ -568,6 +656,23 @@ class UI:
         if p["car"]:
             c = w["cars"][p["car"]]
             driver = p["seat"] == "seat_0"
+            weapon = w["items"].get(p["hold"], {})
+            if weapon.get("slot") in survival.GUNS:
+                self.rect(500, 625, 350, 68, INK, 222)
+                self.text(f"{NAMES[weapon['slot']]}   •   {weapon['ammo']} mermi", 675, 630, 24, MINT, 2, 0.5)
+                self.text(f"Sol fare  Ateş     {key('drop')}  Bırak     {key('enter')}  İn", 675, 662, 18, PAPER, 1, 0.5, maxw=326)
+                u, v = 640, 360
+                if third:
+                    x, y, z = seat_eye(c, p["seat"], p["look"])
+                    dx, dz = rotate(0, -24 * math.cos(p["look"]), p["a"])
+                    point = r.get_world_to_screen((x + dx, y + 24 * math.sin(p["look"]), z + dz - origin), cam)
+                    u, v = (point.x - self.x) / self.s, (point.y - self.y) / self.s
+                self.circle(u, v, 4.5, INK)
+                self.circle(u, v, 3, AMBER if w["tick"] - p.get("hit_tick", -100) < 9 else PAPER)
+            elif p["seat"] == ROOF:
+                self.rect(392, 590, 496, 37, INK, 220)
+                self.text(f"Çatı koltuğu    •    Arkadaşın sana silah verebilir    {key('enter')} İn",
+                          640, 598, 18, PAPER, 2, 0.5, maxw=472)
             if config["display"]:
                 g = c["gear"]
                 gear = "R" if g == -1 else "N" if g == 0 else str(g)
@@ -587,8 +692,21 @@ class UI:
                     maxw=246,
                 )
                 status = []
-                if c.get("handbrake"):
+                if c.get("roof_rockets"):
+                    count = sum(1 for i in c["roof_rockets"] if (o := w["items"].get(i)) and o.get("control")
+                                and tuple(o.get("weld", ())[:2]) == ("cars", p["car"]))
+                    if count:
+                        status.append(f"{key('power')}  Roket ×{count}")
+                if c.get("diesel"):
+                    status.append(f"DİZEL  Yağ {c['oil']:.1f} L")
+                if c.get("parked"):
+                    status.append("PARK FRENİ")
+                elif c.get("handbrake"):
                     status.append("EL FRENİ")
+                if c.get("clutch"):
+                    status.append("DEBRİYAJ")
+                if c["lights"]:
+                    status.append("FAR")
                 if c.get("slide", 0) > 0.25:
                     status.append("YANLAMA")
                 if c.get("nitro", 0) > 0:
@@ -596,11 +714,25 @@ class UI:
                 if status:
                     self.rect(970, 557, 282, 33, INK, 211)
                     self.text("  •  ".join(status), 1235, 563, 18, AMBER, 2, 1, maxw=248)
+            if driver and not config["auto"]:
+                tip = driving_tip(c, key, guide)
+                if tip:
+                    self.rect(26, 486, 475, 44, INK, 223)
+                    self.text(tip, 42, 496, 20, MINT, 1, maxw=443)
             if guide:
                 from .physics import efficiency
 
+                if driver:
+                    self.rect(26, 540, 468, 40, INK, 217)
+                    brake_keys = f"{key('park')} Park freni    {key('hand')} El freni"
+                    if not config["auto"]:
+                        brake_keys += f"    {key('run')} Debriyaj"
+                    self.text(brake_keys, 42, 549, 19, AMBER, 1, maxw=436)
+
                 self.rect(26, 584, 468, 109, INK, 217)
-                title = MODELS[c["model"]][0] + (f"  V{c['cylinders']}" if "motor" in c["parts"] else "")
+                title = MODELS[c["model"]][0]
+                if "motor" in c["parts"] and not title.endswith(f"V{c['cylinders']}"):
+                    title += f"  V{c['cylinders']}"
                 self.text(f"{title}    {c['rpm']:.0f} d/d", 42, 592, 21, PAPER, 2, maxw=436)
                 self.text(
                     f"Motor %{c['health']:.0f}    Uyum %{100 * efficiency(c):.0f}    {key('mirror')} Ayna",
@@ -638,17 +770,29 @@ class UI:
                             key("fill") + "  Bağla" if pin <= 1.42 else "Geri yanaş"
                         )
             elif driver:
-                note = haul.driver_tip(w, c, key("winch"))
+                note = haul.driver_tip(w, c, key("secure"))
             if note:
                 self.rect(507, 635, 346, 40, INK, 218)
                 self.text(note, 680, 643, 21, MINT, 2, 0.5, maxw=326)
-            if not third and (p.get("drag_car") or cabin_target(c, p)):
+            target = None if third else cabin_target(c, p)
+            if not third and (p.get("drag_car") or target):
                 self.circle(640, 360, 3.7, INK)
                 self.circle(640, 360, 2.35, PAPER)
                 if not p.get("drag_car"):
-                    self.rect(510, 400, 260, 39, INK, 224)
-                    self.text("Sol fareyle sürükle", 640, 407, 22, AMBER, 1, 0.5)
+                    prompt = "Sol fareyle sürükle"
+                    if target == "park":
+                        prompt = "Sol tık • Park frenini " + ("bırak" if c.get("parked") else "çek")
+                    self.rect(469, 400, 342, 39, INK, 224)
+                    self.text(prompt, 640, 407, 22, AMBER, 1, 0.5, maxw=322)
             if not driver:
+                return
+            if c.get("runaway"):
+                self.rect(382, 92, 516, 97, INK, 237)
+                self.text(f"AMBELE    {c['runaway']:.1f} sn", 640, 98, 28, DANGER, 2, 0.5)
+                self.text(f"{key('gas')} + {key('hand')}  •  Gaz ve el frenini {RECOVERY_TIME:g} sn basılı tut",
+                          640, 136, 21, PAPER, 1, 0.5, maxw=480)
+                self.rect(404, 171, 472, 6, GRAY, 105)
+                self.rect(404, 171, 472 * c["rescue"] / RECOVERY_TIME, 6, MINT)
                 return
             warning = ""
             if c["flip"]:
@@ -661,6 +805,8 @@ class UI:
                 warning = "Motor yağı eksik"
             elif c["temp"] > 100:
                 warning = "Hararet yüksek"
+            elif c.get("diesel") and c["oil"] >= 5:
+                warning = key("ignition") + " • Fazla yağ! Ambele riski"
             elif not c["running"]:
                 warning = key("ignition") + " • Motoru çalıştır"
             elif not c["gear"] and not config["auto"]:
@@ -674,34 +820,55 @@ class UI:
             self.rect(365, 76, 550, 41, INK, 220)
             t = area[1]
             ramp_label = "Rampayı kapat" if t["ramp"] else "Rampayı aç"
-            winch_label = "Aracı indir" if t["vehicle"] else "Otomatik yükle"
-            note = f"{key('ramp')}  {ramp_label}     {key('winch')}  {winch_label}"
+            note = f"{key('ramp')}  {ramp_label}"
+            if t["ramp"] and t["vehicle"] and haul.loading_offset(t, p)[1] <= haul.RAMP_END + 0.5:
+                note += f"     {key('secure')}  Bağları çöz ve bin"
             pos = haul.walkway(t, p["x"], p["z"])
-            if pos and pos[1] <= 4.71:
-                note = key("ramp") + ("  Rampayı kapat" if t["ramp"] else "  Rampayı aç")
-            elif pos:
-                note = "Dorseye girmek için rampadan yukarı yürü"
+            if pos and pos[1] > 4.71:
+                note = "Kapatmak için rampadan çekil"
             self.text(note, 640, 84, 22, AMBER, 2, 0.5)
         if p.get("pour"):
-            i, s, ident = p["pour"]
-            self.rect(405, 413, 470, 59, INK, 230)
-            self.text(
-                f"{NAMES[s]}   {w['cars'][i][s]:.1f} L    •    Bidon {w['items'][ident]['amount']:.1f} L",
-                640,
-                422,
-                21,
-                PAPER,
-                2,
-                0.5,
-            )
-            from .layout import CAPS
-
-            self.rect(425, 456, 430, 5, GRAY, 130)
-            self.rect(425, 456, 430 * w["cars"][i][s] / CAPS[s], 5, MINT)
+            i, s, ident, mode = p["pour"]
+            can = w["items"][ident]
+            car = mode in ("fill", "drain")
+            other = w["cars"][i][s] if car else w["items"][i]["amount"]
+            giving = mode in ("fill", "send")
+            src, dst = (can["amount"], other) if giving else (other, can["amount"])
+            capacity = CAPS[s] if mode == "fill" else CAN_CAPS[s]
+            fluid = "Motorin" if s == "fuel" and can.get("diesel") else NAMES[s]
+            goal = f" / {p['dose']:.1f}" if p.get("dose") else ""
+            self.rect(396, 397, 488, 107, INK, 236)
+            self.text(f"{fluid}    +{p['poured']:.2f}{goal} L", 414, 404, 24, MINT, 2, maxw=450)
+            target = "Araç" if mode == "fill" else "Bidon"
+            self.text(f"{target}  {dst:.2f} / {capacity} L     Kaynakta  {src:.2f} L", 414, 435, 19, PAPER, 1)
+            self.rect(414, 462, 452, 5, GRAY, 130)
+            self.rect(414, 462, 452 * dst / capacity, 5, MINT)
+            self.text(f"Bırakınca durur    •    {key('run')}  Hassas dolum", 414, 475, 18, PAPER, 1)
+            if mode == "fill" and s == "oil" and w["cars"][i].get("diesel"):
+                self.rect(396, 504, 488, 35, INK, 235)
+                self.text("4 L önerilir • 5 L ambele riski", 414, 509, 19, AMBER, 2)
             return
         if devices.counter(w, p) and not p.get("wrench"):
             self.rect(457, 508, 366, 38, INK, 227)
             self.text(key("use") + "   Satıcı • Al / sat", 640, 515, 22, AMBER, 1, 0.5)
+            if w["items"].get(p["hold"], {}).get("slot") in customs.STICKERS:
+                self.text("Önizlemek için aracın yanına git", 640, 564, 21, PAPER, 1, 0.5)
+                return
+        elif p["hold"] and w["items"][p["hold"]]["slot"] in customs.STICKERS:
+            slot = w["items"][p["hold"]]["slot"]
+            ready = sticker_preview(w, p)
+            instruction = "Kaputun veya kapının ortasına bak" if slot in customs.PHOTOS else "Araca yaklaş ve nişan al"
+            if ready:
+                instruction = key("use") + ("   Sök" if slot == "cleaner" else "   Yapıştır")
+            self.circle(640, 360, 3, MINT if ready else PAPER)
+            self.rect(382, 585, 516, 80, INK, 226)
+            title = ("Önizleme   •   " if ready else "") + NAMES[slot]
+            self.text(title, 640, 593, 24, AMBER, 1, 0.5)
+            self.text(f"{instruction}     {key('drop')}   Bırak", 640, 630, 20, PAPER, 1, 0.5, maxw=495)
+            return
+        elif not p["hold"] and not p["car"] and abs(p["x"]) < 18 and -24 < p["z"] < 14 and w["tick"] < 1500:
+            self.rect(26, 599, 398, 36, INK, 221)
+            self.text("Satıcı   •   Garaj çıkışının sağında", 40, 605, 20, AMBER, 1)
         if p.get("wrench") or not p["hold"]:
             selected = devices.target(w, p)
             obj = w["items"].get(selected, {})
@@ -729,7 +896,7 @@ class UI:
                 return
         if p["hold"]:
             item = w["items"][p["hold"]]
-            if p.get("snap") or item["slot"] in devices.PRICES:
+            if p.get("snap") or item["slot"] in devices.DEVICES or item["slot"] == "switch":
                 note = (
                     ("Yüzeye hizalı" if item.get("snapped") else "Yüzey ara") if p.get("snap") else "Serbest"
                 )
@@ -750,19 +917,40 @@ class UI:
             self.rect(526, 563, 26, 14, MINT)
             self.rect(531, 567, 16, 9, INK)
             self.rect(520, 575, 40, 37, 0x446D42)
-            self.rect(524, 608 - 28 * obj["amount"] / 25, 32, 28 * obj["amount"] / 25, MINT)
-            self.text(NAMES[obj["slot"]], 579, 558, 20, PAPER, 2)
+            fill = min(1, obj["amount"] / CAN_CAPS[obj["slot"]])
+            self.rect(524, 608 - 28 * fill, 32, 28 * fill, MINT)
+            self.text(part_label(obj).split(" • ")[0], 579, 558, 20, PAPER, 2)
             self.text(f"{obj['amount']:.2f} L", 579, 581, 26, AMBER, 2)
+            if p["hold"]:
+                goal = f"{p['dose']:.1f} L" if p.get("dose") else "Serbest"
+                self.rect(396, 497, 488, 39, INK, 226)
+                self.text(f"{goal}    •    Tekerlek ±0,1 L    {key('run')} ile ±1 L",
+                          640, 505, 20, MINT, 2, 0.5, maxw=458)
         elif obj.get("weld"):
             self.text(key("weld") + "   Kaynağı sök", 640, 491, 22, MINT, 2, 0.5)
+        placement = carry.storage_target(w, p, obj) if p["hold"] else None
+        if placement:
+            text = placement if isinstance(placement, str) else (
+                key("drop") + "   " + carry.PLACES[placement[1]] + " yerleştir"
+            )
+            self.rect(409, 400, 462, 39, INK, 224)
+            self.text(text, 640, 407, 22, AMBER if isinstance(placement, str) else MINT, 1, 0.5, maxw=440)
         if p["hold"] and obj.get("slot") in survival.GUNS:
             self.rect(916, 634, 333, 58, INK, 223)
             self.text(f"{NAMES[obj['slot']]}    {obj['ammo']} mermi", 943, 648, 23, PAPER, 2)
-            self.text("Sol fare  Ateş     " + key("drop") + "  Bırak", 40, 660, 20, PAPER, 2)
+            self.rect(26, 650, 500, 43, INK, 210)
+            self.text(f"Sol fare  Ateş     {key('enter')}  Silahla bin     {key('drop')}  Bırak", 40, 660, 20, PAPER, 2)
+            other = recipient(w, p)
+            if other:
+                self.rect(440, 402, 400, 42, INK, 224)
+                self.text(f"{key('use')}   Silahı ver • {other['name']}", 640, 411, 21, MINT, 2, 0.5, maxw=380)
             self.circle(640, 360, 3, AMBER if w["tick"] - p.get("hit_tick", -100) < 9 else PAPER)
             return
         if p["hold"]:
             outlines(w, p, cam, origin, self.s)
+            if part(obj["slot"]) == "seat":
+                self.rect(404, 505, 472, 40, INK, 212)
+                self.text(f"Çatıya veya kabine bak    •    {key('use')}  Koltuğu tak", 640, 514, 20, MINT, 2, 0.5)
             power = obj.get("swing", 0.0)
             if abs(power) >= 0.1:
                 self.rect(519, 454, 242, 44, INK, 222)
@@ -779,18 +967,25 @@ class UI:
                 )
         self.circle(640, 360, 3.7, INK)
         self.circle(640, 360, 2.35, PAPER)
-        h = hint(w, p)
+        h = "" if placement else hint(w, p)
         if h:
             self.rect(481, 400, 318, 39, INK, 224)
-            self.text(key("use") + "   " + h, 640, 407, 22, AMBER, 1, 0.5, maxw=300)
+            door = target and (target[0] == "leaf" and target[1] != "drawer"
+                               or target[0] == "car" and part(target[2]) == "door")
+            control = "Sol tık" if door else key("use")
+            if p["hold"] and obj.get("slot") in FLUIDS:
+                control = key("fill") + " basılı tut"
+            self.text(control + "   " + h, 640, 407, 22, AMBER, 1, 0.5, maxw=300)
         if guide or p["hold"] or w["tick"] < 650:
             tips = (
-                f"{key('drop')} Bırak   Sağ fare Döndür   Tekerlek Mesafe   {key('weld')} Kaynak"
+                f"{key('drop')} Bırak   Sağ fare Döndür   {key('run')} + sağ Yatır   Tekerlek Mesafe   Sağ + tekerlek Yükseklik"
                 if p["hold"]
                 else f"{key('use')} Etkileşim    {key('remove')} Sök    {key('enter')} Bin    {key('guide')} Rehber    {key('map')} Harita"
             )
-            self.rect(28, 654, 518, 39, INK, 199)
-            self.text(tips, 43, 663, 18, PAPER, 2, maxw=488)
+            if p["hold"] and obj.get("slot") in FLUIDS:
+                tips = f"{key('fill')} Basılı tut    Bırakınca durur    {key('run')} Hassas dolum    {key('drop')} Bidonu bırak"
+            self.rect(28, 654, 682 if p["hold"] else 518, 39, INK, 199)
+            self.text(tips, 43, 663, 18, PAPER, 2, maxw=652 if p["hold"] else 488)
         if guide:
             self.guide(w, p, cam, origin, config, map_open)
 
@@ -809,7 +1004,12 @@ class UI:
                 need = 4 if k == "wheel" else 1
                 ok = "seat_0" in c["parts"] if k == "seat" else have >= need
                 value = f"{have}/{need}" if k == "wheel" else "Hazır" if ok else "Eksik"
-            rows.append((NAMES[k], ok, value))
+            name = NAMES[k]
+            if c.get("diesel"):
+                name = {"motor": "Dizel motor", "fuel": "Motorin"}.get(k, name)
+                if k == "oil" and c[k] >= 5:
+                    ok, value = False, "Fazla!"
+            rows.append((name, ok, value))
         self.rect(983, 26, 269, 327, INK, 223)
         self.text("SERVİS LİSTESİ", 1004, 42, 22, AMBER, 1, spacing=1)
         self.text(MODELS[c["model"]][0], 1004, 72, 20, GRAY, 2)

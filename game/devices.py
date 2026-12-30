@@ -2,12 +2,14 @@
 
 from math import cos, sin
 
-from . import ragdoll, survival
+from . import customs, ragdoll, survival
 from .interaction import ray, through_wall
-from .layout import MARKETS, NAMES, carbox, dist, ground, hit, nearby, obstacles, stop
+from .layout import GARAGE_VENDOR, MARKETS, NAMES, carbox, dist, ground, hit, nearby, obstacles, stop
 from .mesh import BLACK, GOLD, IRON, IVORY, SILVER
 
 PRICES = {"switch": 40, "spot": 60, "jet": 290, "rocket": 120, "pistol": 100, "smg": 220, "rifle": 250}
+PRICES.update({name: 60 for name in customs.PHOTOS})
+PRICES.update(race=45, bolt=45, cleaner=15)
 START = 800
 DEVICES = {"jet", "spot", "rocket", *survival.GUNS}
 
@@ -15,6 +17,9 @@ DEVICES = {"jet", "spot", "rocket", *survival.GUNS}
 def counter(w, p):
     if p["car"] or p.get("dead"):
         return False
+    x, z = GARAGE_VENDOR
+    if abs(p["x"] - x) < 2.25 and 1.13 < p["z"] - z < 3.5:
+        return True
     for n in nearby(p["z"]):
         x, _, z, k = stop(n, w["seed"])
         if k in MARKETS and abs(p["x"] - x) < 2.25 and 7.35 < p["z"] - z < 9.6:
@@ -54,7 +59,7 @@ def target(w, p):
     best = None
     score = 10
     for key, o in w["items"].items():
-        if not o.get("weld") or o["slot"] not in PRICES or dist(o, p) > 5:
+        if not o.get("weld") or (o["slot"] != "switch" and o["slot"] not in DEVICES) or dist(o, p) > 5:
             continue
         d, miss = ray(p, (o["x"], o["y"], o["z"]))
         if (

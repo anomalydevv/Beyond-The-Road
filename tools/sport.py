@@ -23,14 +23,16 @@ if not bpy.app.background or bpy.data.filepath:
     raise RuntimeError("Start using blender --background --factory-startup")
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.filepaths.save_version = 0
-paint = PAINT["sport"]
+poyraz = sys.argv[-2:] == ["--", "poyraz"]
+car = "poyraz" if poyraz else "sport"
+paint = PAINT[car]
 carbon = 0x151820
 trim = 0x303842
 metal = 247
 clear = 251
 panels = {}
 materials = {}
-slots = SLOTS["sport"]
+slots = SLOTS[car]
 
 
 def axes(x, y, z):
@@ -44,7 +46,7 @@ def material(rgba):
         tag = rgba[3]
         m.diffuse_color = (*[(c / 255.0) ** 2.2 for c in rgba[:3]], 0.28 if tag in (226, 251) else 1.0)
         m.use_nodes = True
-        p = m.node_tree.nodes.get("Principled BSDF")
+        p = next(node for node in m.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
         p.inputs["Base Color"].default_value = m.diffuse_color
         p.inputs["Metallic"].default_value = 0.76 if tag == metal else 0.39 if tag == 254 else 0.02
         p.inputs["Roughness"].default_value = 0.17 if tag in (metal, 254, 251, 226) else 0.54
@@ -122,6 +124,12 @@ def section(z):
         (1.98, 0.973, 0.886),
         (2.28, 0.895, 0.837),
     ]
+    if poyraz:
+        samples = [
+            (-2.28, 0.91, 0.62), (-2.02, 0.995, 0.697), (-1.56, 1.018, 0.86),
+            (-1.22, 0.997, 0.913), (-0.963, 0.95, 0.862), (0.718, 0.963, 0.862),
+            (1.08, 1.042, 0.99), (1.52, 1.045, 1.015), (2.28, 0.969, 0.856),
+        ]
     for (za, xa, ya), (zb, xb, yb) in pairwise(samples):
         if z <= zb + 0.00001:
             f = (z - za) / (zb - za)
@@ -249,6 +257,17 @@ def shell():
         )
     patch(g, rows, carbon, 247)
     B(0, 1.339, 0.185, 1.499, 0.026, 0.998, BLACK)
+    if poyraz:
+        from tools.poyraz import body
+        body(g, paint)
+    else:
+        sirok_fascia(g)
+    model("shell", g)
+    cockpit()
+
+
+def sirok_fascia(g):
+    B, C, R = g.box, g.chamfer, g.rod
     # Nose and cooling duct vanes.
     C(0, 0.428, -2.209, 1.75, 0.446, 0.145, 0.047, paint, 254)
     C(0, 0.345, -2.294, 1.047, 0.287, 0.059, 0.027, carbon)
@@ -284,14 +303,16 @@ def shell():
             R((x, 0.251, 2.385), (x, 0.251, 2.391), 0.055, BLACK, 18)
     R((0.973, 0.785, 1.866), (1.017, 0.785, 1.866), 0.062, carbon, 18)
     R((1.017, 0.785, 1.866), (1.023, 0.785, 1.866), 0.051, SILVER, 18, metal)
-    model("shell", g)
+
+
+def cockpit():
     # Blender's live bevel modifier rounds the underside of the splitter.
     trim_mesh = Geo()
     trim_mesh.box(0, 0.144, -2.171, 1.839, 0.045, 0.392, 0x16191B)
     trim_mesh.box(0, 0.34, 0.988, 1.3, 0.048, 0.24, BLACK)
     model("splitter", trim_mesh, 0.014)
     cabin = Geo()
-    vehicles.dashboard(cabin, "sport")
+    vehicles.dashboard(cabin, car)
     recolor = {
         0x494239: 0x22242B,
         0x332E2A: 0x202029,
@@ -313,6 +334,11 @@ def deck(front):
     name = "hood" if front else "trunk"
     g = Geo()
     _, height, base = slots[name]
+    if poyraz and not front:
+        from tools.poyraz import engine_cover
+        engine_cover(g, paint)
+        model(name, g)
+        return
     width = 0.701 if front else 0.739
     depth = -1.314 if front else 0.967
 
@@ -393,11 +419,21 @@ def door(side):
     C(side * 0.196, 0.568, 0.177, 0.2, 0.108, 0.019, 0.009, carbon)
     B(side * 0.196, 0.568, 0.189, 0.169, 0.092, 0.009, 0x91B7C1, 234)
     B(side * 0.208, 0.559, 0.059, 0.151, 0.014, 0.011, 0xF49929)
+    if poyraz:
+        g.face([(side * 0.028, y, z) for y, z in ((-0.094, 0.14), (0.04, 1.51), (0.386, 1.65), (0.18, 1.22))], carbon)
+        R((side * 0.031, -0.082, 0.15), (side * 0.031, 0.045, 1.51), 0.012, 0xFFB538, 6)
     model("door_" + str(int(side > 0)), g)
 
 
 def light(side):
     g = Geo()
+    if poyraz:
+        g.chamfer(0, 0, -0.043, 0.463, 0.148, 0.151, 0.037, carbon)
+        for h in (0.04, -0.008):
+            g.rod((-side * 0.208, h - 0.047, -0.134), (side * 0.172, h, -0.134), 0.012, 0xCFFFFF, 8, 245)
+            g.rod((side * 0.172, h, -0.134), (side * 0.2, h + 0.025, -0.134), 0.012, IVORY, 8, 245)
+        model("lamp_" + str(int(side > 0)), g)
+        return
     g.chamfer(0, 0, -0.043, 0.432, 0.155, 0.156, 0.043, carbon)
     for i in (-1, 0, 1):
         x = i * 0.111
@@ -412,15 +448,16 @@ def light(side):
 def wheels(side):
     g = Geo()
     n = int(side > 0)
-    vehicles.wheel(g, "sport", "wheel_" + str(n))
-    for i in range(5):
-        a = i * 2 * pi / 5
+    vehicles.wheel(g, car, "wheel_" + str(n))
+    count = 7 if poyraz else 5
+    for i in range(count):
+        a = i * 2 * pi / count
         for j in (-1, 1):
             g.rod(
                 (side * 0.123, 0.099 * cos(a), 0.099 * sin(a)),
                 (side * 0.126, 0.207 * cos(a + j * 0.307), 0.207 * sin(a + j * 0.307)),
                 0.009,
-                0x8A949E,
+                0xE2AA49 if poyraz else 0x8A949E,
                 6,
                 metal,
             )
@@ -430,7 +467,7 @@ def wheels(side):
 
 def interior():
     g = Geo()
-    vehicles.seat(g, "sport")
+    vehicles.seat(g, car)
     for i in (-1, 1):
         x = 0.157 * i
         g.rod((x, 0.29, 0.108), (x, 0.693, 0.108), 0.006, paint)
@@ -439,7 +476,7 @@ def interior():
     for name in ("seat_0", "seat_1"):
         model(name, g, export=name == "seat_0")
     for name in ("motor", "radiator", "battery"):
-        model(name, vehicles.component("sport", name), export=False)
+        model(name, vehicles.component(car, name), export=False)
     model(
         "mirror", vehicles.centre_mirror("sport"), export=False, offset=vehicles.mirror_position("sport")[:3]
     )
@@ -504,6 +541,6 @@ for screen in bpy.data.screens:
             space.region_3d.view_rotation = camera.rotation_euler.to_quaternion()
 bpy.ops.object.select_all(action="DESELECT")
 assets = ROOT / "assets"
-(assets / "sport.json").write_text(json.dumps(panels, separators=(",", ":")), encoding="utf-8")
-bpy.ops.wm.save_as_mainfile(filepath=str(assets / "SirokGT.blend"), compress=True)
-print("SIROK", len(panels), "panels", sum(len(t) for v, t, p in panels.values()), "triangles")
+(assets / f"{car}.json").write_text(json.dumps(panels, separators=(",", ":")), encoding="utf-8")
+bpy.ops.wm.save_as_mainfile(filepath=str(assets / ("PoyrazV12.blend" if poyraz else "SirokGT.blend")), compress=True)
+print(car, len(panels), "panels", sum(len(t) for v, t, p in panels.values()), "triangles")

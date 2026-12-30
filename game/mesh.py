@@ -17,6 +17,7 @@ GLASS = 0x82BBC3
 WHITE = 0xFFF7D9
 PAINT = {
     "sport": 0xE63918,
+    "poyraz": 0x10BDBB,
     "truck": 0x29829A,
     "sedan": 0xD9552D,
     "wagon": 0x39979B,

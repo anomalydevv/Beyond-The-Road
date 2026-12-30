@@ -1,9 +1,9 @@
 """Authoritative simulation, shared unchanged by offline games and LAN hosts."""
 
-from math import cos, hypot, sin, sqrt
+from math import cos, hypot, pi, sin, sqrt
 from random import Random
 
-from . import carry, customs, devices, haul, survival
+from . import carry, customs, devices, disasters, haul, survival, weather
 from .carry import held_position
 from .carry import release as drop
 from .interaction import (
@@ -12,18 +12,27 @@ from .interaction import (
     cabin_target,
     hinge,
     label,
+    ray,
+    seat_eye,
     sand_target,
     selection,
     through_wall,
 )
 from .layout import (
     CAPS,
+    CAN_CAPS,
     FACTORY,
     FLUIDS,
+    HOUSES,
     LEAVES,
+    MODELS,
     NAMES,
     PROFILE,
+    ROOF,
     SLOTS,
+    service_lid,
+    seat_base,
+    brake_lever,
     cabin,
     carbox,
     clamp,
@@ -76,7 +85,7 @@ def item(w, slot, model, pos):
         "y": pos[1],
         "z": pos[2],
         "a": 0.0,
-        "amount": 25 if slot == "fuel" else 7 if slot in FLUIDS else 0,
+        "amount": CAN_CAPS.get(slot, 0),
     }
     if slot in survival.GUNS:
         w["items"][i]["ammo"] = survival.GUNS[slot][2]
@@ -103,13 +112,107 @@ def new_world(seed, limit=1, m="truck"):
         "trailers": {"1": haul.trailer(seed), "2": haul.transporter(seed)},
         "visited": [],
         "zombies": {},
+        "camps": {},
         "roster": {},
+        "guests": {},
+        "cash_drops": {},
         "tick": 0,
     }
     for slot, loc in spawn_points(m, seed):
-        item(w, slot, m, loc)
+        ident = item(w, slot, m, loc)
+        if slot == "motor":
+            w["items"][ident].update(cylinders=4, health=78)
     item(w, "sandpaper", m, (-15.65, 1.02, -8.0))
     return w
+
+
+def test_supply(w, p, choice):
+    """Local menu only. Never accept spawn requests from a network client."""
+    if p is not w["people"].get("0") or p.get("dead"):
+        return "Test menüsü kullanılamıyor"
+    if choice == "tornado":
+        return disasters.start(w, p, manual=True)
+    if choice in customs.SPRAYS or choice in customs.DECALS or choice in (
+        "diesel", "motor", "oil", "empty_can", "seat_0", "rifle"
+    ):
+        if p["hold"] or p["car"] or p.get("wrench"):
+            return "Önce araçtan in ve elini boşalt"
+        key = item(w, "fuel" if choice in ("diesel", "empty_can") else choice, "truck", held_position(p))
+        if choice == "empty_can":
+            w["items"][key]["amount"] = 0
+        if choice in ("diesel", "motor"):
+            w["items"][key]["diesel"] = True
+        p.update(hold=key, twist=0, tilt=0, lift=0, snap=False, drag="", drag_car=None)
+        return label(w["items"][key]) + " elinde"
+    armed = choice == "rocket_car"
+    mahmut = choice == "mahmut_car"
+    if armed or mahmut:
+        choice = "poyraz"
+    if choice not in MODELS:
+        return "Geçersiz araç"
+    name, width, length = MODELS[choice][:3]
+    blocks = [carbox(c) for c in w["cars"].values()]
+    blocks.extend(haul.box(t) for t in w["trailers"].values())
+    blocks.extend((q["x"], q["z"], 0.8, 0.8, 0) for q in w["people"].values())
+    for distance in (length / 2 + 2.5, 10, 15):
+        for turn in (0, pi / 4, -pi / 4, pi / 2, -pi / 2, pi):
+            dx, dz = rotate(0, -distance, p["a"] + turn)
+            x, z = p["x"] + dx, p["z"] + dz
+            nearby_blocks = blocks + list(obstacles(w, z))
+            radius = width / 2 + 0.24
+            samples = (rotate(0, j * (length - width) / 8, p["a"]) for j in range(-4, 5))
+            if any(hit(x + ux, z + uz, b, radius) for ux, uz in samples for b in nearby_blocks):
+                continue
+            c = vehicle(choice, x, ground(x, z, w["seed"]), z, True)
+            if choice == "poyraz":
+                c["rust"] = {s: 0 for s in ("body", *c["parts"])}
+            c.update(a=p["a"], fuel=CAPS["fuel"], coolant=CAPS["coolant"], oil=4.0)
+            cid = "test-" + str(w["serial"])
+            w["cars"][cid] = c
+            w["serial"] += 1
+            if mahmut:
+                c.update(paint="bluecan", stickers={"hood": "mahmut"})
+                return "Mahmut çıkartmalı Poyraz hazır"
+            if armed:
+                switch = item(w, "switch", choice, (x, c["y"], z))
+                w["items"][switch]["weld"] = ("cars", cid, 0, 1.425, 0.48, 0, 0)
+                c["roof_rockets"] = []
+                for side in (-1, 1):
+                    rocket = item(w, "rocket", choice, (x, c["y"], z))
+                    c["roof_rockets"].append(rocket)
+                    w["items"][rocket].update(
+                        control=switch, weld=("cars", cid, side * 0.53, 1.51, 0.12, 0, 0)
+                    )
+                carry.welded(w)
+                return "Roketli Poyraz hazır • Şalterle ateşle"
+            return name + " hazır"
+    return "Araç için açık alana geç"
+
+
+def scatter_parts(w, n, c, rng, wreck):
+    panels = [s for s in c["parts"] if part(s) in ("door", "hood", "glass", "rear", "trunk")]
+    lost = rng.sample(panels, rng.randint(1, 3))
+    if wreck:
+        lost.extend(("battery", "motor", "wheel_0"))
+    elif rng.random() < 0.62:
+        lost.append(rng.choice(("motor", "battery", "wheel_0", "radiator")))
+    # Keep the set reachable from the original stop, clear of doors and pumps.
+    outside = -1 if n % 2 else 1
+    spots = [(3.6, -4.6), (-3.7, -6.8), (7.5, 2.2), (8.7, 9.6),
+             (1.4, -10.6), (6.7, -8.9), (10.8, -3.1)]
+    rng.shuffle(spots)
+    if stop(n, w["seed"])[3] in HOUSES:
+        spots[0] = (-1.46 * outside, 10.3)
+    for slot, (u, v) in zip(lost, spots):
+        x, z = c["x"] + outside*u, c["z"] + v
+        key = item(w, slot, c["model"], (x, ground(x, z, w["seed"]), z))
+        obj = w["items"][key]
+        obj.update(salvage=n, a=rng.uniform(-pi, pi), rust=c["rust"].pop(slot, 1))
+        if slot == "motor":
+            obj.update(cylinders=c["cylinders"], health=c["health"])
+        elif slot.startswith(("wheel", "door")):
+            obj["roll"] = pi/2
+        c["parts"].remove(slot)
 
 
 def populate(w, n):
@@ -120,50 +223,53 @@ def populate(w, n):
     rng = Random(w["seed"] + n * 8191)
     m = ("wagon", "pickup", "sedan", "van")[(abs(n) - 1) % 4]
     supplies = survival.supplies(rng, kind, n)
-    if n > 1 and (kind in (2, 6, 7) or rng.random() < 0.67):
+    if kind in (2, 6):
+        survival.camp(w, n, x, z)
+    elif n > 1 and (kind == 7 or rng.random() < 0.67):
         survival.spawn(w, n, x, z, rng)
-    if kind not in (0, 4) or abs(n) == 1:
-        # A separate draw keeps every existing stop's supplies and enemies reproducible.
-        if n >= 3 and kind != 2 and Random(w["seed"] * 1000003 + n * 7919).randrange(20) == 0:
-            m = "sport"
+    garage = Random(w["seed"] * 1000003 + n * 7919)
+    sports = garage.randrange(100)
+    if n >= 3 and kind not in (0, 2, 4) and sports < 5:
+        m = "poyraz" if sports == 0 else "sport"
+    special = m in ("sport", "poyraz")
+    if special or abs(n) == 1 or kind == 2 or (kind not in (0, 4) and garage.random() < 0.36):
         c = vehicle(m, x, y, z, True)
-        if m == "sport":
+        if special:
+            survival.spawn(w, n, x, z, rng, champion=True)
             c["rust"] = {s: 0.12 for s in ("body", *c["parts"])}
-        if kind == 2:
-            for slot in ("battery", "motor", "wheel_0"):
-                c["parts"].remove(slot)
-            c["health"] = 67
+        else:
+            c.update(fuel=garage.uniform(1, 6), health=garage.randint(44, 80))
+        scatter_parts(w, n, c, garage, kind == 2)
         w["cars"][str(n)] = c
-    for i, slot in enumerate(supplies):
-        xx, zz = x - 4 + i * 1.56, z + 4 + rng.random()
-        ident = item(w, slot, m, (xx, ground(xx, zz, w["seed"]), zz))
+
+    if kind in (1, 2, 4) and rng.random() < 0.19:
+        supplies.append(rng.choice([*customs.SPRAYS, *customs.DECALS]))
+    for i, supply in enumerate(supplies):
+        xx, zz = x - 3.8 + i * 1.56, z + 4 + rng.random()
+        if kind in HOUSES:
+            xx, zz = x + 1.51, z + 8.1 + i * 1.52
+        slot = "fuel" if supply == "diesel" else supply
+        model = "truck" if slot in ("wheel_0", "motor") and rng.random() < 0.5 else m
+        ident = item(w, slot, model, (xx, ground(xx, zz, w["seed"]), zz))
+        obj = w["items"][ident]
         if slot in FLUIDS:
-            w["items"][ident]["amount"] = round(rng.uniform(1.2, 21 if slot == "fuel" else 7), 1)
-
-    extras = ["motor"] if 1 <= n <= 4 or rng.random() < 0.34 else []
-    if rng.random() < 0.35:
-        extras.append("sandpaper")
-    if rng.random() < 0.42:
-        extras.append("wheel_0")
-    if kind in (1, 2, 4) or rng.random() < 0.23:
-        extras.append(rng.choice([*customs.SPRAYS, *customs.DECALS]))
-    for j, s in enumerate(extras):
-        xx, zz = x - 2.2 + 2.2 * j, z - 3.7
-        key = item(w, s, "truck" if j == 2 else m, (xx, ground(xx, zz, w["seed"]), zz))
-        if s == "motor":
-            w["items"][key]["cylinders"] = (4, 8, 12, 16)[(abs(n) - 1) % 4]
+            low, high = (8, 16) if slot == "fuel" else (1.5, 4)
+            obj.update(amount=round(rng.uniform(low, high), 1), diesel=supply == "diesel")
+        elif slot == "motor":
+            diesel = rng.random() < 0.22
+            cylinders = 8 if diesel else rng.choices((4, 8, 12, 16), (49, 40, 9, 2))[0]
+            obj.update(diesel=diesel, cylinders=cylinders, health=rng.randint(62, 100))
 
 
-def remove_player(w, pid):
+def remove_player(w, pid, saving=False):
     p = w["people"].pop(pid)
-    drop(w, p)
-    if p["car"]:
-        c = w["cars"][p["car"]]
-        p["x"], p["y"], p["z"] = world(c, 2, 0, 0)
-        if p["seat"] == "seat_0":
-            c["running"] = False
-    w.setdefault("wallets", {})[p["name"]] = p.get("cash", devices.START)
-    w["roster"][p["name"]] = [p["x"], p["y"], p["z"]]
+    if not saving and p["car"] and p["seat"] == "seat_0":
+        w["cars"][p["car"]]["running"] = False
+    # Keep the serial reserved and the object out of the live simulation.
+    if p["hold"]:
+        p["held_item"] = w["items"].pop(p["hold"])
+        w["moving"].pop(p["hold"], None)
+    w.setdefault("guests", {})[p["name"]] = p
 
 
 def tell(p, msg):
@@ -216,7 +322,7 @@ def aim(w, p):
         nonlocal choice, best
         u, v, j = x - p["x"], y - p["y"] - p["height"], z - p["z"]
         length = hypot(u, v, j)
-        if length > 3.9 + r:
+        if length > (4.45 if slot == ROOF else 3.9) + r:
             return
         ahead = u * dx + v * dy + j * dz
         if ahead < 0.02:
@@ -241,17 +347,22 @@ def aim(w, p):
     held = {q["hold"] for q in w["people"].values()}
     for i, o in w["items"].items():
         if i not in held and "launch" not in o and dist(o, p) < 5:
+            load = o.get("stowed")
+            if load and not carry.accessible(w["cars"][load[0]], load[1]):
+                continue
             height = {"sandpaper": 0.03, "hood": 0.07, "trunk": 0.15, "battery": 0.14, "lamp": 0.12}.get(
                 part(o["slot"]), 0.36
             )
+            if part(o["slot"]) == "wheel" or o.get("salvage"):
+                height = carry.support_distance(o, o.get("tilt", 0), 0, 1, 0)
             candidate(
                 "item",
                 i,
                 o["slot"],
                 o["x"],
-                o["y"] if o.get("weld") else o["y"] + height,
+                o["y"] if o.get("weld") or load else o["y"] + height,
                 o["z"],
-                0.3 if o["slot"] == "sandpaper" else 0.51,
+                0.24 if load else 0.3 if o["slot"] == "sandpaper" else 0.51,
             )
     for i, c in w["cars"].items():
         if dist(c, p) > 7:
@@ -262,12 +373,15 @@ def aim(w, p):
             if part(s) in ("wheel", "door") and side * x < 0:
                 continue
             k = part(s)
-            if k in ("motor", "battery", "radiator", "hood", "lamp", "glass") and longitudinal > 0.41:
+            lid = service_lid(c["model"], k)
+            if lid == "trunk" and longitudinal < 0:
+                continue
+            if lid == "hood" and k in ("motor", "battery", "radiator", "hood", "lamp", "glass") and longitudinal > 0.41:
                 continue
             if (
                 k in ("motor", "battery", "radiator")
-                and "hood" in c["parts"]
-                and c["open"].get("hood", 0) < 0.35
+                and lid in c["parts"]
+                and c["open"].get(lid, 0) < 0.35
             ):
                 continue
             candidate(
@@ -275,9 +389,25 @@ def aim(w, p):
                 i,
                 s,
                 *attached(c, s),
-                0.42 if k in ("door", "hood", "trunk", "glass", "rear") else 0.24,
+                0.42 if s == ROOF or k in ("door", "hood", "trunk", "glass", "rear") else 0.24,
             )
     return choice
+
+
+def sticker_preview(w, p):
+    slot = w["items"].get(p["hold"], {}).get("slot")
+    if slot not in customs.STICKERS or p["car"] or p.get("dead"):
+        return None
+    target = sand_target(w, p, aim(w, p))
+    car, _ = customs.preview(w, slot, target)
+    return (target[1], car) if car else None
+
+
+def aimed_can(w, p):
+    target = aim(w, p)
+    if target and target[0] == "item" and target[2] in FLUIDS:
+        return target[1]
+    return None
 
 
 def hint(w, p):
@@ -287,7 +417,7 @@ def hint(w, p):
         o = w["items"][p["hold"]]
         if o["slot"] in devices.PRICES and o["slot"] not in survival.GUNS:
             return ""
-        if o["slot"] in customs.SPRAYS or o["slot"] in customs.DECALS:
+        if o["slot"] in customs.SPRAYS:
             return label(o) + " • Araca uygula"
         if o["slot"] in ("medkit", "food", "nitro"):
             return label(o) + " • Kullan"
@@ -295,14 +425,21 @@ def hint(w, p):
             return ""
         if o["slot"] == "sandpaper":
             return label(o) + " • Zımparala"
+        if o["slot"] in FLUIDS and aimed_can(w, p):
+            return "Bidondan al" if not o["amount"] else "Bidona aktar"
         q = selection(w, p, o)
         if q and q[3] <= 1:
+            if o["slot"] in FLUIDS and not o["amount"]:
+                fluid = "Motorin" if q[1] == "fuel" and w["cars"][q[0]].get("diesel") else NAMES[q[1]]
+                return q[5] or f"{fluid} • Bidona al"
             if q[1].startswith("seat_") and not q[5]:
+                if q[1] == ROOF:
+                    return "Çatı koltuğu • Tak"
                 return ("Sürücü" if q[1] == "seat_0" else "Yolcu") + " koltuğu • Tak"
             return q[5] or (label(o) + (" • Doldur" if o["slot"] in FLUIDS else " • Tak"))
         target = aim(w, p)
-        if target and target[0] == "leaf":
-            return "Aç / kapat"
+        if target and target[:2] == ("leaf", "drawer"):
+            return "Çekmece"
         return label(o) + (" • Yuvayı hedefle" if q else " • Uygun yuvaya yaklaş")
     a = aim(w, p)
     if not a:
@@ -311,7 +448,13 @@ def hint(w, p):
     if kind == "item" and w["items"][i].get("weld"):
         return ""
     if kind == "leaf":
-        return "Çekmece" if i == "drawer" else "Aç / kapat"
+        return "Çekmece" if i == "drawer" else "Kapıyı aç / kapat"
+    if kind == "car" and part(s) == "door":
+        return "Kapıyı aç / kapat"
+    if kind == "car" and s == ROOF:
+        return "Çatı koltuğu • Otur"
+    if kind == "car" and s == "trunk" and w["cars"][i]["model"] == "poyraz":
+        return "Arka motor kapağı"
     return label(w["items"][i]) + " al" if kind == "item" else NAMES[part(s)] + " • araç"
 
 
@@ -357,13 +500,39 @@ def enter(w, p, i, s=""):
         return tell(p, "Önce aracı dorseden indir")
     if abs(c["speed"]) > 1 or c["flip"]:
         return tell(p, "Önce aracı durdur ve düzelt")
-    seats = sorted(k for k in c["parts"] if part(k) == "seat" and k not in occupied(w, i))
+    armed = w["items"].get(p["hold"], {}).get("slot") in survival.GUNS
+    if p["hold"] and not armed:
+        return tell(p, "Önce elini boşalt")
+    taken = occupied(w, i)
+    if s == ROOF and s in taken:
+        return tell(p, "Çatı koltuğu dolu")
+    seats = sorted(k for k in c["parts"] if part(k) == "seat" and k not in taken
+                   and not (armed and k == "seat_0"))
     if not seats:
-        return tell(p, "Boş koltuk yok")
-    seat = s if s in seats else seats[0]
-    p.update(drag="", drag_car=None, grip=0)
+        return tell(p, "Silahla binmek için yolcu koltuğu gerekli" if armed else "Boş koltuk yok")
+    seat = s if s in seats else ROOF if armed and ROOF in seats else seats[0]
+    p.update(drag="", drag_car=None, grip=0, snap=False, brake_grip=0)
     p.update(last_car=i, car=i, seat=seat, a=c["a"], look=0.0, cabin="", vy=0, stride=0, gait=0)
-    tell(p, "Sürücü koltuğu" if seat == "seat_0" else "Yolcu koltuğu")
+    tell(p, "Çatı koltuğu" if seat == ROOF else "Sürücü koltuğu" if seat == "seat_0" else "Yolcu koltuğu")
+
+
+def recipient(w, p):
+    best, chosen = 1, None
+    for other in w["people"].values():
+        if other is p or other.get("dead") or other.get("wrench") or other["hold"] or other["seat"] == "seat_0":
+            continue
+        if other["car"]:
+            c = w["cars"][other["car"]]
+            if abs(c["speed"]) > 1:
+                continue
+            x, y, z = seat_eye(c, other["seat"])
+        else:
+            x, y, z = other["x"], other["y"] + other["height"], other["z"]
+        point = x, y - 0.32, z
+        along, miss = ray(p, point)
+        if 0 < along < 4.5 and miss < 0.49 and miss + along * 0.07 < best and not through_wall(w, p, point):
+            best, chosen = miss + along * 0.07, other
+    return chosen
 
 
 def action(w, p, act, value=0):
@@ -383,7 +552,7 @@ def action(w, p, act, value=0):
             return tell(p, devices.use(w, p, devices.target(w, p)))
         if act not in ("jump", "release"):
             return
-    if act == "snap":
+    if act == "snap" and not p["car"]:
         p["snap"] = not p.get("snap")
         return tell(p, "Yüzeye hizalama açık" if p["snap"] else "Serbest taşıma")
     if act == "power" and p["car"]:
@@ -400,6 +569,10 @@ def action(w, p, act, value=0):
         if key and w["items"][key]["slot"] == "switch":
             return tell(p, devices.use(w, p, key))
     if act == "weld" and not p["car"] and not p.get("pour"):
+        if p["hold"] and part(w["items"][p["hold"]]["slot"]) == "seat":
+            q = selection(w, p, w["items"][p["hold"]])
+            if q and q[1] == ROOF and q[3] <= 1:
+                return action(w, p, "use")
         if p["hold"] and p.get("snap") and not w["items"][p["hold"]].get("snapped"):
             return tell(p, "Yüzeye bak veya V ile serbest taşımaya geç")
         device = devices.target(w, p) if not p["hold"] else None
@@ -407,12 +580,15 @@ def action(w, p, act, value=0):
         return tell(p, carry.weld(w, p, None if p["hold"] else target))
     if act == "shoot":
         return survival.shoot(w, p)
-    if act == "winch" or (act == "ramp" and not p["car"]):
-        return tell(p, haul.cargo_action(w, p, act == "winch"))
+    if act == "dose" and not p.get("pour") and w["items"].get(p["hold"], {}).get("slot") in FLUIDS:
+        p["dose"] = clamp(round(p.get("dose", 0) + value, 1), 0, max(CAN_CAPS.values()))
+        return
+    if act == "secure" or (act == "ramp" and not p["car"]):
+        return tell(p, haul.cargo_action(w, p, act == "secure"))
     if p.get("pour") and act in ("fill", "use", "take", "drop"):
         p.pop("pour")
         if act in ("fill", "use"):
-            return tell(p, "Dolum durdu")
+            return tell(p, f"Aktarım durdu • {p['poured']:.2f} L")
     if act == "release":
         p.update(drag="", drag_car=None)
         return
@@ -420,7 +596,11 @@ def action(w, p, act, value=0):
         car_id, slot = p["drag_car"]
         c = w["cars"].get(car_id)
         aboard = car_id in (p["car"], p.get("cabin"))
+        if c and carry.lid_loaded(w, car_id, slot):
+            p["drag_car"] = None
+            return tell(p, "Önce kapağın üzerini boşalt")
         if c and slot in c["parts"] and (aboard or (dist(p, c) < 5 and abs(c["speed"]) < 1)):
+            c["open"].pop("goal:" + slot, None)
             c["hinges"][slot] = clamp(c["hinges"].get(slot, 0) * 0.43 + value * 27, -4, 4)
         else:
             p["drag_car"] = None
@@ -429,15 +609,42 @@ def action(w, p, act, value=0):
     if aboard and act == "take" and not p["hold"]:
         c = w["cars"][aboard]
         slot = cabin_target(c, p)
+        if slot == "park":
+            return action(w, p, "park")
         if slot:
+            if carry.lid_loaded(w, aboard, slot):
+                return tell(p, "Önce kapağın üzerini boşalt")
             p.update(drag="", drag_car=(aboard, slot))
-            c["open"].pop("goal:" + slot, None)
+            if part(slot) == "door":
+                c["open"]["goal:" + slot] = float(c["open"].get(slot, 0) < 0.5)
+            else:
+                c["open"].pop("goal:" + slot, None)
             return
     if p["car"]:
         c = w["cars"][p["car"]]
-        if act in ("use", "enter"):
+        if act == "drop" and p["hold"]:
+            if abs(c["speed"]) > 1:
+                return tell(p, "Silahı bırakmak için dur")
+            spot = landing(w, c, p)
+            if not spot:
+                return tell(p, "Araç yanında boş yer yok")
+            drop(w, p, beside=spot)
+            return tell(p, "Silahı aracın yanına bıraktın")
+        if act == "park":
+            if p["seat"] not in ("seat_0", "seat_1"):
+                return tell(p, "Park frenine ön koltuktan ulaşabilirsin")
+            c["parked"] = not c.get("parked", False)
+            p.update(brake_grip=0.42, drag_car=None, drag="")
+            return tell(p, "Park freni çekildi" if c["parked"] else "Park freni bırakıldı")
+        if act == "enter":
             if abs(c["speed"]) > 1:
                 return tell(p, "İnmek için dur")
+            if p["seat"] == ROOF:
+                spot = landing(w, c, p)
+                if not spot:
+                    return tell(p, "Çıkış kapalı")
+                p.update(x=spot[0], y=spot[1], z=spot[2], car="", seat="", look=0, height=1.65)
+                return
             slots = SLOTS[c["model"]]
             sx, _, sz = slots[p["seat"]]
             span = PROFILE[c["model"]][3]
@@ -478,6 +685,8 @@ def action(w, p, act, value=0):
         if act == "fill":
             return tell(p, haul.hitch(w, p["car"]))
         if act == "ignition":
+            if c.get("runaway"):
+                return tell(p, "Motor kontakla durmuyor!")
             if not c["running"] and fault(c):
                 return tell(p, fault(c))
             c["running"] = not c["running"]
@@ -499,37 +708,71 @@ def action(w, p, act, value=0):
         w["cars"][i]["flip"] = 0.0
     if act == "drop":
         obj = w["items"].get(p["hold"])
+        if obj and value <= 0:
+            result = carry.place_load(w, p)
+            if result:
+                return tell(p, result)
         drop(w, p, throw=value > 0, swing=True)
         if obj and obj.get("cargo"):
             tell(p, "Yük dorseye sabitlendi")
         return
+    if act == "lift" and p["hold"]:
+        p["lift"] = clamp(p.get("lift", 0) + value, -1.1, 1.8)
     if act == "tilt":
-        p["tilt"] = clamp(p.get("tilt", 0) + value, -1.57, 1.57)
+        p["tilt"] = (p.get("tilt", 0) + value + pi) % (2 * pi) - pi
+    if act == "roll" and p["hold"]:
+        obj = w["items"][p["hold"]]
+        obj["roll"] = (obj.get("roll", 0) + value + pi) % (2 * pi) - pi
     if act == "reach":
         p["reach"] = clamp(p["reach"] + value, 0.45, 4.2)
     if act == "rotate":
         p["twist"] += value
     if act not in ("use", "take", "remove", "fill", "enter", "drag"):
         return
+    if act == "enter":
+        target = aim(w, p)
+        if target and target[0] == "car" and part(target[2]) == "seat":
+            return enter(w, p, target[1], target[2])
+        if i:
+            return enter(w, p, i)
+        return tell(p, "Araca yaklaş")
     if p["hold"]:
         o = w["items"][p["hold"]]
         s = o["slot"]
         if s in survival.GUNS and act == "take":
             return survival.shoot(w, p)
-        if act == "use" and (s in customs.SPRAYS or s in customs.DECALS):
+        if s in survival.GUNS and act == "use":
+            other = recipient(w, p)
+            if not other:
+                return tell(p, "Eli boş bir arkadaşına nişan al")
+            other.update(hold=p["hold"], snap=False, drag="", drag_car=None, brake_grip=0, twist=0, tilt=0)
+            p.update(hold="", snap=False)
+            tell(other, f"{p['name']} sana {label(o).lower()} verdi")
+            return tell(p, f"Silahı {other['name']} aldı")
+        if act == "use" and (s in customs.SPRAYS or s in customs.STICKERS):
             return tell(p, customs.apply(w, p, o, sand_target(w, p, aim(w, p))))
         if s in ("food", "medkit", "nitro") and act == "use":
             return tell(p, survival.consume(w, p, o))
         if s == "sandpaper" and act in ("take", "use"):
             return sand(w, p, o)
         if act == "take":
-            return drop(w, p, swing=True)
+            return action(w, p, "drop")
         if act not in ("use", "fill"):
+            return
+        if s in FLUIDS:
+            p.update(poured=0.0, timer=0)
+        if s in FLUIDS and (other := aimed_can(w, p)):
+            source, dest = (o, w["items"][other]) if o["amount"] else (w["items"][other], o)
+            reason = can_error(source, dest)
+            if reason:
+                return tell(p, reason)
+            mode = "send" if source is o else "take"
+            p["pour"] = (other, source["slot"], p["hold"], mode)
             return
         q = selection(w, p, o)
         if not q or q[3] > 1:
             target = aim(w, p)
-            if act == "use" and target and target[0] == "leaf":
+            if act == "use" and target and target[:2] == ("leaf", "drawer"):
                 key = target[1]
                 w["targets"][key] = float(w["doors"][key] < 0.5)
                 return
@@ -539,19 +782,38 @@ def action(w, p, act, value=0):
             return tell(p, reason)
         c = w["cars"][i]
         if s in FLUIDS:
+            s = slot
             if s == "coolant" and "radiator" not in c["parts"]:
                 return tell(p, "Önce radyatörü tak")
             if s == "oil" and "motor" not in c["parts"]:
                 return tell(p, "Önce motoru tak")
+            if not o["amount"]:
+                if c[s] <= 0:
+                    return tell(p, "Araçta sıvı kalmadı")
+                o.update(slot=s, diesel=s == "fuel" and c.get("diesel", False))
+                p["pour"] = (i, s, p["hold"], "drain")
+                return
             amount = min(o["amount"], CAPS[s] - c[s])
             if amount <= 0.001:
                 return tell(p, "Depo dolu")
-            p["pour"] = (i, s, p["hold"])
-            return tell(p, "Dolum başladı • E / R ile durdur")
+            p["pour"] = (i, s, p["hold"], "fill")
+            return
         else:
             c["rust"][slot] = o.get("rust", 1.0)
+            if o.get("sticker") in customs.PHOTOS:
+                c.setdefault("stickers", {})[slot] = o["sticker"]
             c["parts"].append(slot)
+            if slot == ROOF:
+                del w["items"][p["hold"]]
+                p.update(snap=False, hold="")
+                return tell(p, "Çatı koltuğu hazır • Silahla binebilirsin")
             if slot == "motor":
+                diesel = o.get("diesel", False)
+                if diesel != c.get("diesel", False) and c["fuel"] > 0:
+                    old = item(w, "fuel", c["model"], (p["x"], p["y"], p["z"]))
+                    w["items"][old].update(amount=c["fuel"], diesel=c.get("diesel", False))
+                    c["fuel"] = 0
+                c["diesel"] = diesel
                 c["engine_model"] = o["model"]
                 c["health"] = o.get("health", 100.0)
                 c["cylinders"] = o.get("cylinders", FACTORY[o["model"]])
@@ -559,13 +821,10 @@ def action(w, p, act, value=0):
         del w["items"][p["hold"]]
         p["hold"] = ""
         return
-    if act == "enter":
-        if i:
-            return enter(w, p, i)
-        return tell(p, "Araca yaklaş")
     if act == "drag" and p.get("drag"):
         k = p["drag"]
         if k in LEAVES and hypot(p["x"] - LEAVES[k][0], p["z"] - LEAVES[k][1]) < 7:
+            w["targets"].pop(k, None)
             w["hinges"][k] = clamp(w["hinges"].get(k, 0) * 0.43 + value * 19, -3.0, 3.0)
             return
     if act == "drag":
@@ -587,17 +846,19 @@ def action(w, p, act, value=0):
         if act in ("take", "use"):
             o = w["items"][key]
             w["moving"].pop(key, None)
-            for field in ("cargo", "load", "vx", "vy", "vz", "swing", "swing_angle"):
+            if part(s) == "wheel" and not o.get("stowed"):
+                o["y"] += carry.support_distance(o, 0, 0, 1, 0)
+            for field in ("cargo", "load", "stowed", "vx", "vy", "vz", "swing", "swing_angle", "tumble", "spin"):
                 o.pop(field, None)
-            p.update(hold=key, twist=0.0, tilt=0.0)
+            p.update(hold=key, twist=0.0, tilt=o.get("tilt", 0), lift=0)
         return
     if kind == "leaf":
         if act in ("remove", "fill"):
             return
         if act == "take":
             p["drag"] = key
-            w["targets"].pop(key, None)
-            return
+        elif key != "drawer":
+            return tell(p, "Kapı için sol tıkla veya sürükle")
         t = w["doors"][key]
         w["targets"][key] = float(t < 0.5)
         return
@@ -606,6 +867,8 @@ def action(w, p, act, value=0):
         return tell(p, "Önce aracı indir")
     if abs(c["speed"]) > 1:
         return tell(p, "Araç hareket ediyor")
+    if carry.lid_loaded(w, key, s):
+        return tell(p, "Önce kapağın üzerini boşalt")
     if act == "remove":
         if s in occupied(w, key):
             return tell(p, "Koltuk dolu")
@@ -614,19 +877,23 @@ def action(w, p, act, value=0):
         c["parts"].remove(s)
         c["open"].pop(s, None)
         c["open"].pop("goal:" + s, None)
-        p["hold"] = item(w, s, c["model"], held_position(p))
+        p["hold"] = item(w, "seat_0" if s == ROOF else s, c["model"], held_position(p))
         c["hinges"].pop(s, None)
-        p.update(twist=0.0, tilt=0.0)
+        p.update(twist=0.0, tilt=0.0, lift=0)
         obj = w["items"][p["hold"]]
         obj["rust"] = c["rust"].pop(s, 1.0)
+        customs.transfer(c, s, obj)
         if s == "motor":
-            obj.update(health=c["health"], cylinders=c["cylinders"], model=c.get("engine_model", c["model"]))
+            obj.update(diesel=c.get("diesel", False), health=c["health"], cylinders=c["cylinders"], model=c.get("engine_model", c["model"]))
         return
     if part(s) in ("door", "trunk", "hood"):
         if act == "take":
             p["drag_car"] = (key, s)
-            c["open"].pop("goal:" + s, None)
-            return
+            if part(s) != "door":
+                c["open"].pop("goal:" + s, None)
+                return
+        elif part(s) == "door":
+            return tell(p, "Kapı için sol tıkla veya sürükle")
         t = c["open"].get(s, 0.0)
         c["open"]["goal:" + s] = float(t < 0.5)
     elif act == "use":
@@ -639,7 +906,24 @@ def approach(a, b, d):
 
 def update_grip(w, p, dt):
     target = None
-    if p.get("wrench") and not p["car"]:
+    if p["car"] and p["hold"]:
+        c = w["cars"][p["car"]]
+        o = w["items"][p["hold"]]
+        carry.hold_gun(w, p, o)
+        sx, sy, sz = seat_base(c["model"], p["seat"])
+        x, z = rotate(o["x"] - c["x"], o["z"] - c["z"], -c["a"])
+        y, z = rotate(o["y"] - c["y"], z, -c["pitch"])
+        x, y = rotate(x, y, -c["roll"])
+        u, v = rotate(x - sx, z - sz, c["a"] - p["a"])
+        target = u, y - sy + 0.43, v
+    elif p.get("brake_grip", 0) > 0 and p["car"]:
+        c = w["cars"][p["car"]]
+        sx, sy, sz = seat_base(c["model"], p["seat"])
+        x, y, z = brake_lever(c)[2]
+        target = x - sx, y - sy + 0.43, z - sz
+        p["hand_side"] = 1 if sx < 0 else -1
+        p["brake_grip"] = max(0, p["brake_grip"] - dt)
+    elif p.get("wrench") and not p["car"]:
         dx, dz = rotate(0.32, -0.63 * cos(p["look"]), p["a"])
         target = p["x"] + dx, p["y"] + p["height"] - 0.26 + 0.63 * sin(p["look"]), p["z"] + dz
         p["hand_side"] = 1
@@ -662,7 +946,7 @@ def update_grip(w, p, dt):
                     y = waist - 0.143
                 x, z = x + dx, z + dz
             if p["car"]:
-                sx, sy, sz = SLOTS[c["model"]][p["seat"]]
+                sx, sy, sz = seat_base(c["model"], p["seat"])
                 target = (x - sx, y - sy + 0.43, z - sz)
             else:
                 x, y = rotate(x, y, c["roll"] + c["flip"])
@@ -694,31 +978,69 @@ def update_grip(w, p, dt):
         p.pop("target", None)
 
 
-def pour(w, p, dt):
-    key, slot, ident = p["pour"]
+def can_error(source, dest):
+    if not source["amount"]:
+        return "Bidon boş"
+    if dest["amount"] and (source["slot"] != dest["slot"] or
+                           source.get("diesel", False) != dest.get("diesel", False)):
+        return "Farklı sıvılar karıştırılamaz"
+    if dest["amount"] >= CAN_CAPS[source["slot"]]:
+        return "Bidon dolu"
+    return ""
+
+
+def pour(w, p, dt, fine=False):
+    key, slot, ident, mode = p["pour"]
     o = w["items"].get(ident)
-    c = w["cars"].get(key)
-    q = selection(w, p, o) if o and p["hold"] == ident and c else None
-    if (
-        not q
-        or q[0] != key
-        or q[3] > 1.45
-        or q[5]
-        or (slot == "oil" and "motor" not in c["parts"])
-        or (slot == "coolant" and "radiator" not in c["parts"])
-    ):
+    if not o or p["hold"] != ident:
         p.pop("pour")
-        return tell(p, "Dolum kesildi • Depo ağzına bak ve kontağı kapat")
-    rate = {"fuel": 3.2, "oil": 0.95, "coolant": 1.35}[slot]
-    amount = max(0, min(o["amount"], CAPS[slot] - c[slot], dt * rate))
-    c[slot] += amount
-    o["amount"] -= amount
-    if o["amount"] < 1e-6 or CAPS[slot] - c[slot] < 1e-6:
+        return tell(p, "Aktarım kesildi")
+    rate = 0.2 if fine else {"fuel": 3.2, "oil": 0.95, "coolant": 1.35}[slot]
+    limit = p.get("dose", 0)
+    remaining = limit - p["poured"] if limit else float("inf")
+    if mode in ("send", "take"):
+        other = w["items"].get(key)
+        if not other or aimed_can(w, p) != key:
+            p.pop("pour")
+            return tell(p, "Aktarım kesildi • Bidona bak")
+        source, dest = (o, other) if mode == "send" else (other, o)
+        reason = can_error(source, dest)
+        if reason or source["slot"] != slot:
+            p.pop("pour")
+            return tell(p, reason or "Sıvı değişti")
+        dest.update(slot=slot, diesel=source.get("diesel", False))
+        src = dst = "amount"
+        capacity = CAN_CAPS[slot]
+    else:
+        c = w["cars"].get(key)
+        q = selection(w, p, o) if c else None
+        if (
+            not q
+            or q[:2] != (key, slot)
+            or q[3] > 1.45
+            or q[5]
+            or (slot == "oil" and "motor" not in c["parts"])
+            or (slot == "coolant" and "radiator" not in c["parts"])
+        ):
+            p.pop("pour")
+            return tell(p, "Dolum kesildi • Depo ağzına bak ve kontağı kapat")
+        if mode == "drain":
+            o["diesel"] = slot == "fuel" and c.get("diesel", False)
+            source, src, dest, dst, capacity = c, slot, o, "amount", CAN_CAPS[slot]
+        else:
+            source, src, dest, dst, capacity = o, "amount", c, slot, CAPS[slot]
+    amount = max(0, min(source[src], capacity - dest[dst], remaining, rate * dt))
+    source[src] -= amount
+    dest[dst] += amount
+    p["poured"] += amount
+    if source[src] < 1e-9:
+        source[src] = 0
+    if not source[src] or capacity - dest[dst] < 1e-9 or remaining - amount < 1e-9:
         p.pop("pour")
-        if o["amount"] < 1e-6:
-            del w["items"][ident]
-            p["hold"] = ""
-        tell(p, f"{NAMES[slot]} • {c[slot]:.1f} L")
+        if mode == "fill" and slot == "oil" and c.get("diesel") and c["oil"] >= CAPS["oil"] - 1e-6:
+            tell(p, "Fazla yağ! Motor çalışınca ambele başlayacak")
+        else:
+            tell(p, f"{p['poured']:.2f} L aktarıldı • Hedefte {dest[dst]:.2f} L")
 
 
 def die(w, p):
@@ -814,6 +1136,7 @@ def revive(w, p, choice):
 def tick(w, inputs, dt=STEP):
     w["tick"] += 1
     w["clock"] = (w["clock"] + dt * 0.01) % 24
+    disasters.advance(w, dt)
     drivers = {}
     handbrakes = set()
     for pid, p in w["people"].items():
@@ -823,7 +1146,11 @@ def tick(w, inputs, dt=STEP):
             continue
         survival.needs(w, p, keys, dt)
         if p.get("pour"):
-            pour(w, p, dt)
+            if "flow" in keys:
+                pour(w, p, dt, "run" in keys)
+            else:
+                p.pop("pour")
+                tell(p, f"Aktarım durdu • {p['poured']:.2f} L")
         if "polish" in keys and p["hold"] and not p["car"] and w["tick"] >= p.get("next_rub", 0):
             paper = w["items"][p["hold"]]
             if paper["slot"] == "sandpaper":
@@ -843,9 +1170,14 @@ def tick(w, inputs, dt=STEP):
             moved = 0
             u = ("right" in keys) - ("left" in keys)
             v = ("brake" in keys) - ("gas" in keys)
-            if u or v:
-                speed = dt * (1.75 if low else 6.6 if "run" in keys else 3.85) / hypot(u, v)
+            t = w.get("tornado")
+            if u or v or t:
+                speed = dt * (1.75 if low else 6.6 if "run" in keys else 3.85) / max(1, hypot(u, v))
                 dx, dz = rotate(u * speed, v * speed, p["a"])
+                if t and not p.get("cabin") and not weather.sheltered(p["x"], p["z"]):
+                    ux, uz, force = disasters.field(t, p)
+                    wind = force * dt * (1.15 if low else 3.35)
+                    dx, dz = dx + ux * wind, dz + uz * wind
                 start = p["x"], p["z"]
                 if not blocked(w, p["x"] + dx, p["z"], walker=p):
                     p["x"] += dx
@@ -914,8 +1246,12 @@ def tick(w, inputs, dt=STEP):
     for i, c in w["cars"].items():
         if c.get("carrier"):
             continue
-        if i in handbrakes:
-            drivers.setdefault(i, set()).add("hand")
+        if c.get("parked") or i in handbrakes or c.get("lever"):
+            c["lever"] = approach(c.get("lever", 0), float(c.get("parked") or i in handbrakes), dt * 4)
+        if i in handbrakes or c.get("parked"):
+            if i in handbrakes:
+                drivers.setdefault(i, set()).add("hand")
+            c["handbrake"] = True
         elif c.get("handbrake"):
             c["handbrake"] = False
             c["brake"] = False
@@ -923,7 +1259,10 @@ def tick(w, inputs, dt=STEP):
             c["shake"] = max(0, c["shake"] - dt)
         if (
             not c["running"]
+            and not c.get("runaway")
             and not c.get("thrust")
+            and not c.get("gust")
+            and not c["side"]
             and not c["hinges"]
             and not c["open"]
             and not c["speed"]
@@ -979,8 +1318,12 @@ def tick(w, inputs, dt=STEP):
         for rider, (u, v) in riders:
             rider["x"], _, rider["z"] = world(c, u, 0, v)
     survival.enemies(w, dt)
+    survival.collect_cash(w)
     carry.welded(w)
     for p in w["people"].values():
+        if p["car"]:
+            c = w["cars"][p["car"]]
+            p.update(x=c["x"], y=c["y"], z=c["z"])
         if not p.get("dead") and (p.pop("fatal", False) or p.get("hp", 100) <= 0):
             die(w, p)
         if not p.get("dead"):

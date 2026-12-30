@@ -64,10 +64,15 @@ class Expansion(unittest.TestCase):
         w, p, c = self.w, self.p, self.c
         t = w["trailers"]["2"]
         x, y, z = t["x"], t["y"], t["z"]
-        p.update(x=x + 2, y=y, z=z + 6)
-        cargo = w["cars"]["test"] = vehicle("pickup", x, y, z + 12.3, True)
+        p.update(x=x + 2.5, y=y, z=z + 6)
+        cargo = w["cars"]["test"] = vehicle("pickup", x, y, z + 14, True)
         action(w, p, "ramp")
-        action(w, p, "winch")
+        self.assertTrue(t["ramp"], p["msg"])
+        cargo.update(running=True, gear=1)
+        p.update(car="test", seat="seat_0")
+        for _ in range(600):
+            step_car(w, cargo, {"gas"} if cargo["z"] - z > 1.8 else {"hand"}, STEP)
+        action(w, p, "secure")
         self.assertEqual(t["vehicle"], "test", p["msg"])
         action(w, p, "ramp")
         c.update(x=x, y=y, z=z - haul.FIFTH + haul.KINGPIN)
@@ -78,9 +83,9 @@ class Expansion(unittest.TestCase):
         self.assertLess(cargo["z"], z)
         self.assertAlmostEqual(cargo["a"], t["a"])
         c.update(speed=0, running=False)
-        p["x"], p["y"], p["z"] = world(t, 2, 0, 6)
+        p["x"], p["y"], p["z"] = world(t, 2.5, 0, 6)
         action(w, p, "ramp")
-        action(w, p, "winch")
+        action(w, p, "secure")
         self.assertFalse(t["vehicle"], p["msg"])
         self.assertFalse(cargo["carrier"])
 
@@ -136,6 +141,7 @@ class Expansion(unittest.TestCase):
         for n in range(1, 51):
             populate(self.w, n)
         slots = [o["slot"] for o in self.w["items"].values()]
-        self.assertTrue(set(survival.GUNS).issubset(slots))
+        self.assertIn("pistol", slots)
+        self.assertLess(sum(slots.count(k) for k in survival.GUNS), slots.count("food"))
         self.assertTrue(0 < slots.count("nitro") < 15)
         self.assertIn("medkit", slots)

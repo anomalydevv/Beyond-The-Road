@@ -5,8 +5,25 @@ import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from game.customs import PHOTOS
 from game.updater import filename, members
 from game.version import VERSION
+
+
+def project_files():
+    for name in PHOTOS:
+        yield Path("assets") / f"{name}.png"
+    for pattern in (
+        "game/*.py",
+        "tools/acceptance.py",
+        "tests/*.py",
+        "main.py",
+        "README.md",
+        "assets/*.json",
+        "assets/*.mjpg",
+        "assets/*.wav",
+    ):
+        yield from Path().glob(pattern)
 
 
 def build(output):
@@ -30,18 +47,8 @@ def build(output):
             }:
                 std.write(path, relative.as_posix())
     with ZipFile(output, "x", ZIP_DEFLATED, compresslevel=5) as z:
-        for pattern in (
-            "game/*.py",
-            "tools/acceptance.py",
-            "tests/*.py",
-            "main.py",
-            "README.md",
-            "assets/*.json",
-            "assets/*.mjpg",
-            "assets/*.wav",
-        ):
-            for path in Path().glob(pattern):
-                z.write(path, prefix + path.as_posix())
+        for path in project_files():
+            z.write(path, prefix + path.as_posix())
         for file in (
             "python.exe",
             "python314.dll",

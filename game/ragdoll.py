@@ -7,6 +7,8 @@ from .layout import ground, rotate
 from .mesh import sub, unit
 
 LIFETIME = 60 * 55
+CASH = 30
+CHAMPION_CASH = 120
 SETTLE = 60 * 2
 RADII = (0.23, 0.24, 0.316, 0.105, 0.113, 0.08, 0.092, 0.105, 0.113, 0.08, 0.092, 0.04, 0.068)
 LINKS = (
@@ -33,6 +35,9 @@ def offset(origin, basis, x, y=0, z=0):
 
 def fall(w, key, angle, power):
     z = w["zombies"].pop(key)
+    w.setdefault("cash_drops", {})[key] = dict(
+        x=z["x"], y=z["y"], z=z["z"], value=CHAMPION_CASH if z.get("champion") else CASH
+    )
     parts = list(pose(phase=z["stride"], gait=z["gait"], target=z["target"], grip=1, hand_side=1))
     hip = (parts[3][1][0], parts[3][1][1] - 0.31, 0)
     nodes = [hip, (hip[0], hip[1] + 0.61, 0), parts[0][1]]

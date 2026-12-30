@@ -6,7 +6,7 @@ from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
 
-from .sim import remove_player
+from .sim import landing, occupied, remove_player
 
 ROOT = Path(os.getenv("DUSTBOUND_HOME", Path.home() / "Dustbound"))
 
@@ -27,12 +27,12 @@ def saves():
 
 def save(w, slot, new_only=False):
     snapshot = deepcopy(w)
-    # Offline players must not lock seats or held objects on the next session.
+    # Guest IDs are connection-local. Reclaim their seat and hand by name on rejoin.
     for i in list(snapshot["people"]):
         if i == "0":
             snapshot["people"].pop(i)
         else:
-            remove_player(snapshot, i)
+            remove_player(snapshot, i, saving=True)
     snapshot["resume"] = {"0": deepcopy(w["people"]["0"])}
 
     snapshot["version"] = 1
@@ -64,7 +64,10 @@ def load(slot, backup=False):
     w.setdefault("hinges", {})
     w.setdefault("moving", {})
     w.setdefault("zombies", {})
+    w.setdefault("cash_drops", {})
+    w.setdefault("guests", {})
     for c in w["cars"].values():
+        c.pop("wheel_spin", None)
         c.setdefault("hinges", {})
         c.setdefault("rust", {})
         c.setdefault("trailer", "")
@@ -73,16 +76,27 @@ def load(slot, backup=False):
 
 
 def restore(w, pid, p):
-    if pid == "0" and "0" in w.get("resume", {}):
-        old = w["resume"].pop("0")
-        name = p["name"]
+    name = p["name"]
+    old = w.get("resume", {}).pop("0", None) if pid == "0" else w.get("guests", {}).pop(name, None)
+    if old:
         p.update(old)
-        p.update(name=name, timer=0.0, drag="", drag_car=None)
+        p.update(name=name, timer=0.0, drag="", drag_car=None, brake_grip=0)
         p.pop("pour", None)
-        p.setdefault("total_km", w["cars"]["0"]["km"])
-
-    elif p["name"] in w["roster"]:
-        p["x"], p["y"], p["z"] = w["roster"][p["name"]]
+        p.setdefault("total_km", w["cars"]["0"]["km"] if pid == "0" else 0)
+        if p["car"]:
+            car = w["cars"].get(p["car"])
+            if car and p["seat"] in car["parts"] and p["seat"] not in occupied(w, p["car"]):
+                p.update(x=car["x"], y=car["y"], z=car["z"])
+            else:
+                spot = landing(w, car or p) or landing(w, None)
+                if spot:
+                    p["x"], p["y"], p["z"] = spot
+                p.update(car="", seat="", cabin="", sit=0, vy=0)
+        if held := p.pop("held_item", None):
+            held.update(x=p["x"], y=p["y"] + 1, z=p["z"])
+            w["items"][p["hold"]] = held
+    elif pid != "0" and name in w["roster"]:
+        p["x"], p["y"], p["z"] = w["roster"].pop(name)
     elif pid != "0" and "0" in w["people"]:
         from .sim import blocked, ground
 
@@ -93,8 +107,8 @@ def restore(w, pid, p):
                 if not blocked(w, x, z):
                     p.update(x=x, y=ground(x, z, w["seed"]), z=z)
                     break
-    if pid != "0" and p["name"] in w.get("wallets", {}):
-        p["cash"] = w["wallets"].pop(p["name"])
+    if pid != "0" and not old and name in w.get("wallets", {}):
+        p["cash"] = w["wallets"].pop(name)
     w["people"][pid] = p
 
 

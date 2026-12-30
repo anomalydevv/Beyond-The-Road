@@ -1,9 +1,9 @@
 """Exercise the actual update window and packaged main menu in a temporary profile."""
 
+import argparse
 import hashlib
 import os
 import subprocess
-import sys
 import tempfile
 from contextlib import ExitStack
 from pathlib import Path
@@ -28,7 +28,7 @@ runpy.run_path('main.py',run_name='__main__')
 """
 
 
-def run(live):
+def run(live, package=None):
     flags = r.set_config_flags
     popen = subprocess.Popen
     children = []
@@ -66,7 +66,7 @@ def run(live):
             if not release or release.version != VERSION:
                 raise RuntimeError("GitHub sürümü bu kaynakla eşleşmiyor")
         else:
-            package = Path(updater.filename(VERSION))
+            package = package or Path(updater.filename(VERSION))
             digest = hashlib.sha256(package.read_bytes()).hexdigest()
             release = updater.Release(VERSION, package.stat().st_size, digest)
             stack.enter_context(patch.object(updater, "fetch", lambda url, timeout: package.open("rb")))
@@ -89,4 +89,9 @@ def run(live):
 
 
 if __name__ == "__main__":
-    run("--live" in sys.argv)
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--live", action="store_true")
+    mode.add_argument("--package", type=Path)
+    args = parser.parse_args()
+    run(args.live, args.package)

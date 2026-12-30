@@ -126,7 +126,7 @@ class Geometry(unittest.TestCase):
             if m == "pickup":
                 self.assertGreater(tz, MODELS[m][2] / 2 + 0.15)
                 self.assertLess(ty, 0.60)
-            elif m == "sport":
+            elif m in ("sport", "poyraz"):
                 # The low deck hinges at the foot of the back glass, below the roof.
                 half = (MODELS[m][2] / 2 - _e) / 2
                 self.assertAlmostEqual(ty, slots["trunk"][1] + half * sin(1.22))

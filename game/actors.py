@@ -39,6 +39,7 @@ def pose(
     hand_side=0,
     wheel=None,
     weapon=None,
+    pov=False,
 ):
     stride = sin(pi * phase / 6) * gait * (1 - sit)
     duck *= 1 - sit
@@ -107,9 +108,17 @@ def pose(
         elif target and side == (hand_side or (-1 if target[0] < 0 else 1)):
             weight = grip
             wrist = mix(wrist, target, weight)
+        # An extended reach moves the object, not the length of the arms.
+        distance = hypot(*sub(wrist, shoulder))
+        if carry and distance > 0.78:
+            wrist = mix(shoulder, wrist, 0.78 / distance)
         mid = mix(shoulder, wrist, 0.5)
         bend = (1 - spread) * (0.045 + 0.11 * sit + 0.13 * weight)
         elbow = (mid[0] + side * bend * 0.36, mid[1] - bend, mid[2] + 0.066 * (1 - spread))
+        if pov and wheel:
+            # Keep the elbow below the camera near plane when looking at the wheel.
+            elbow = (side * 0.31, 0.52, 0.17)
+            shoulder = mix(wrist, elbow, 2)
         thin = max(0.57, min(1, (0.74 / max(0.1, hypot(*sub(wrist, shoulder)))) ** 0.38))
         yield bone("arm", shoulder, elbow, 0.34, thin)
         fore = bone("arm", elbow, wrist, 0.34, thin)
@@ -146,22 +155,37 @@ def surface(first):
         indices = [
             i
             for tri in zip(*[iter(indices)] * 3)
-            if all(points[k][1] < 0.62 or abs(points[k][0]) > 0.33 and points[k][1] < 1.215 for k in tri)
+            if all(weights[k][0] in (7, 8, 9, 14, 15, 16) for k in tri)
             for i in tri
         ]
     return points, normals, indices, weights
 
 
-def skin(first, enemy=False):
+def skin(first, enemy=False, champion=False):
     points, normals, indices, weights = surface(first)
     g = Geo()
     g.uv = array("f")
     for k in indices:
-        g.v.extend(points[k])
+        x, y, z = points[k]
+        if champion:
+            # Broaden shoulders and taper the torso towards the waist.
+            bulk = max(0, 1 - abs(y - 1.02) / 0.34)
+            arm = 0.48 * max(0, 1 - abs(abs(x) - 0.52) / 0.43)
+            if abs(x) < 0.28 and z < 0:
+                chest = max(0, 1 - ((abs(x) - 0.13) / 0.14) ** 2 - ((y - 1.01) / 0.115) ** 2)
+                z -= chest * 0.08
+            x *= 1 + 0.42 * bulk * min(1, (1.07 - abs(x)) * 2)
+            if y < 0.6:
+                x *= 1.16
+            z *= 1 + 0.28 * bulk + arm
+            y += (y - 1.09) * arm
+        g.v.extend((x, y, z))
         g.n.extend(normals[k])
         i, j, t = weights[k]
+        if first and j == 3:
+            t = 0
         g.uv.extend((i * 32 + j, t))
-    g.c.extend(bytes(color(0x829572 if enemy else 0xFFFFFF, 230)) * len(indices))
+    g.c.extend(bytes(color(0xD6A165 if champion else 0x829572 if enemy else 0xFFFFFF, 230)) * len(indices))
     return g
 
 

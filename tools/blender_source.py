@@ -1,5 +1,6 @@
 """Rebuild the editable library via Blender --background --factory-startup only."""
 
+import math
 import sys
 from pathlib import Path
 
@@ -144,7 +145,7 @@ for j, m in enumerate(SLOTS):
         rear.parent = parts["trunk"]
     add(c, m + " / Dikiz", centre_mirror(m), mirror_position(m)[:3]).parent = body
     wheel = add(
-        c, m + " / Direksiyon", steering(m == "sport"), (-0.43, PROFILE[m][2] - 0.121, cabin(m)[0] + 0.484)
+        c, m + " / Direksiyon", steering(m in ("sport", "poyraz")), (-0.43, PROFILE[m][2] - 0.121, cabin(m)[0] + 0.484)
     )
     wheel.rotation_euler[0] = -0.316
     wheel.parent = body
@@ -158,7 +159,7 @@ for j, slot in enumerate(
     add(supplies, slot, component("sedan", slot), (8 + j * 0.55, 1.25, -10))
 add(supplies, "Zımpara P120", component("truck", "sandpaper"), (-15.65, 1.053, -8))
 box = add(supplies, "Beyaz araç taşıyıcı", haul.enclosed(False, False), (5, 0, -23))
-add(supplies, "Yükleme rampası", haul.ramp(True), (5, haul.DECK, -17.89)).rotation_euler.x = 0.338
+add(supplies, "Yükleme rampası", haul.ramp(True), (5, haul.DECK, -17.89)).rotation_euler.x = math.atan2(haul.DECK, haul.RAMP_RUN)
 for side in (-1, 1):
     for axle in (1.744, 2.869):
         add(supplies, "Taşıyıcı tekeri", haul.tyre(side, True), (5 + side * 1.075, 0.45, -23 + axle))

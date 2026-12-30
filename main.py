@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pyray as r
 
-from game import art, devices, network, storage, survival
-from game.layout import NAMES
+from game import art, customs, devices, network, storage, survival, weather
+from game.layout import FLUIDS, MODELS, NAMES, dist
 from game.render import Scene, col
-from game.sim import STEP, new_world, player, tick
+from game.sim import STEP, new_world, player, test_supply, tick
 from game.ui import (
     AMBER,
     CODES,
@@ -29,6 +29,7 @@ from game.ui import (
 )
 
 RES = [(960, 540), (1280, 720), (1920, 1080)]
+LAN_MODES = ("Doğrudan IP", "Ortak klasör", "Oda listesi")
 ERRORS = (OSError, sqlite3.Error, ValueError, KeyError, TypeError, IndexError, OverflowError, RecursionError)
 
 
@@ -42,26 +43,36 @@ def read_settings():
             value = saved.get(k)
             if type(value) != type(d[k]):
                 continue
-            if k == "keys":
+            if k in ("nickname", "shared_folder"):
+                if value.isprintable() and len(value) <= (18 if k == "nickname" else 240):
+                    d[k] = value
+            elif k == "lan_mode":
+                if value in range(len(LAN_MODES)):
+                    d[k] = value
+            elif k == "keys":
+                if "park" not in value and value.get("lights") == r.KEY_L and value.get("ramp") == r.KEY_H:
+                    value["lights"], value["ramp"] = r.KEY_H, r.KEY_L
+                if "winch" in value:
+                    value["secure"] = value.pop("winch")
                 if set(value) <= set(KEYS) and all(i in CODES and i not in (0, 256) for i in value.values()):
                     if value.get("guide") == r.KEY_TAB and "map" not in value:
                         value.pop("guide")
                     d[k].update(value)
-                    for new in ("guide", "map", "mirror"):
+                    for new in ("guide", "map", "mirror", "park"):
                         if new not in value and list(d[k].values()).count(d[k][new]) > 1:
                             d[k][new] = next(
                                 i
                                 for i in (r.KEY_TAB, *range(r.KEY_A, r.KEY_Z + 1))
-                                if i not in d[k].values() and i != r.KEY_M
+                                if i not in d[k].values() and i not in (r.KEY_M, r.KEY_K)
                             )
                     # Recover old bindings that used the host shortcut.
                     for action, code in value.items():
-                        if code == r.KEY_M:
+                        if code in (r.KEY_M, r.KEY_K):
                             preferred = getattr(r, "KEY_" + KEYS[action])
                             d[k][action] = next(
                                 i
                                 for i in (preferred, *range(r.KEY_A, r.KEY_Z + 1))
-                                if i not in d[k].values() and i != r.KEY_M
+                                if i not in d[k].values() and i not in (r.KEY_M, r.KEY_K)
                             )
             elif (
                 isinstance(value, bool)
@@ -97,7 +108,8 @@ class Game:
         self.page = 0
         self.field = ""
         self.values = {
-            "name": "Sürücü" + str(random.randint(10, 99)),
+            "name": self.cfg["nickname"] or "Sürücü" + str(random.randint(100, 9999)),
+            "folder": self.cfg["shared_folder"],
             "room": "Çöl ekibi",
             "code": "",
             "ip": "",
@@ -114,6 +126,8 @@ class Game:
         self.acc = 0
         self.wait = 0
         self.last_pop = {}
+        self.last_shot = {}
+        self.sounds = {}
         self.sync_saves()
         if not self.saves:
             self.ui.focus = 1
@@ -129,6 +143,9 @@ class Game:
             self.message("Kayıt klasörüne erişilemiyor")
 
     def go(self, mode):
+        if self.finder and mode != "network":
+            self.finder.close()
+            self.finder = None
         self.mode = mode
         self.transfer = None
         self.menu_roster = None
@@ -137,6 +154,8 @@ class Game:
             r.disable_cursor()
             self.wait = 2
         else:
+            for sound in self.sounds.values():
+                r.stop_sound(sound)
             r.enable_cursor()
 
     def shutdown(self):
@@ -145,6 +164,7 @@ class Game:
                 obj.close()
         self.host = self.client = self.finder = None
         self.w = None
+        self.last_shot.clear()
         self.purchase = None
         self.pid = "0"
         self.values["code"] = ""
@@ -178,7 +198,7 @@ class Game:
         u = self.ui
         u.title("Yerel ağ kaydını aç")
         u.text("Oda şifresi kaydedilmez. İstersen bu oturuma yeni bir şifre koyabilirsin.", 80, 184, 23)
-        u.navigation(5 if self.copy_to else 4)
+        u.navigation(5 + bool(self.copy_to) + (self.cfg["lan_mode"] == 1))
         if self.copy_to and u.button("Kapasite", 643, 243, 425, 54, str(self.limit) + " kişi"):
             self.limit = 2 if self.limit == 8 else self.limit + 1
         if self.copy_to:
@@ -191,6 +211,7 @@ class Game:
             self.go("loading")
         if u.button("Geri", 80, 478) or r.is_key_pressed(r.KEY_ESCAPE):
             self.go("load")
+        self.transport_menu("resume_lan", 641, 403)
 
     def loading(self):
         labels = [
@@ -204,9 +225,14 @@ class Game:
             "Sunucu bekleniyor" if self.kind == "join" and not self.w else labels[self.stage], self.stage / 4
         )
         if self.stage == 0:
+            folder = self.values["folder"] if self.cfg["lan_mode"] == 1 else None
+            if self.cfg["nickname"] != self.values["name"]:
+                self.cfg["nickname"] = self.values["name"]
+                storage.settings(self.cfg)
             if self.kind == "join":
                 if not self.client:
-                    self.client = network.Client(self.values["ip"], self.values["name"], self.values["code"])
+                    self.client = network.Client(self.values["ip"], self.values["name"], self.values["code"],
+                                                 folder=folder, title=self.values["room"])
                 self.client.poll()
                 if not self.client.state:
                     return
@@ -221,7 +247,8 @@ class Game:
                     self.w = new_world(random.randrange(1, 1000000), self.limit if self.kind == "host" else 1)
                 storage.restore(self.w, "0", player(self.values["name"]))
                 if self.w["limit"] > 1:
-                    self.host = network.Host(self.w, self.values["room"], self.values["code"])
+                    self.host = network.Host(self.w, self.values["room"], self.values["code"],
+                                             folder=folder, announce=self.cfg["lan_mode"] == 2)
                     if self.copy_to:
                         storage.save(self.w, self.copy_to, new_only=True)
                         self.slot = self.copy_to
@@ -248,12 +275,14 @@ class Game:
             self.scene.prepare(art.desert, args)
         else:
             self.go("game")
-            if self.host:
+            if self.host and self.host.room:
+                self.message("Ortak klasörde oda açıldı  •  " + self.host.title)
+            elif self.host:
                 self.message(
                     "Oda açıldı  •  " + (" / ".join(self.host.addresses) or "Ağ bağlantısını kontrol et")
                 )
             elif self.kind != "load":
-                self.message("Kapıya bakıp " + keystr(self.cfg["keys"]["use"]) + " ile aç")
+                self.message("Kapıya bakıp sol tıkla veya sürükle")
             return
         self.stage += 1
 
@@ -284,15 +313,25 @@ class Game:
                         events.append(["respawn", value])
                 return [self.yaw, self.look, [], events]
             delta = r.get_mouse_delta()
+            fluid = me["hold"] and self.w["items"].get(me["hold"], {}).get("slot") in FLUIDS
+            if fluid and (r.is_key_down(keys["fill"]) or r.is_key_down(keys["use"])):
+                down.append("flow")
             if not r.is_mouse_button_down(1) or not me["hold"]:
                 self.yaw += delta.x * 0.00235 * cfg["sens"]
                 self.look = max(-1.5, min(1.5, self.look - delta.y * 0.00235 * cfg["sens"]))
             elif delta.x:
-                events.append(["rotate", delta.x * 0.017])
+                events.append(["roll" if r.is_key_down(keys["run"]) else "rotate", delta.x * 0.017])
             if me["hold"] and r.is_mouse_button_down(1) and delta.y:
                 events.append(["tilt", delta.y * 0.017])
-            if me["hold"] and r.get_mouse_wheel_move():
-                events.append(["reach", r.get_mouse_wheel_move() * 0.18])
+            if me["hold"]:
+                wheel = r.get_mouse_wheel_move()
+                if wheel:
+                    if r.is_mouse_button_down(1):
+                        events.append(["lift", wheel * 0.12])
+                    elif fluid:
+                        events.append(["dose", wheel * (1 if r.is_key_down(keys["run"]) else 0.1)])
+                    else:
+                        events.append(["reach", wheel * 0.18])
             for k, code in keys.items():
                 if k in network.KEYS:
                     if r.is_key_down(code):
@@ -326,7 +365,12 @@ class Game:
         return [self.yaw, self.look, down, events]
 
     def update(self, dt):
-        if self.host and self.mode == "game" and r.is_key_pressed(r.KEY_M):
+        if self.mode == "game" and r.is_key_pressed(r.KEY_K):
+            if self.client:
+                self.message("Test menüsünü oda sahibi açabilir")
+            elif not self.w["people"][self.pid].get("dead"):
+                self.go("tester")
+        elif self.host and self.mode == "game" and r.is_key_pressed(r.KEY_M):
             self.go("teleport")
         elif self.mode == "game" and self.wait <= 0 and r.is_key_pressed(self.cfg["keys"]["use"]):
             shopper = self.w["people"][self.pid]
@@ -355,15 +399,37 @@ class Game:
             while self.acc >= STEP:
                 tick(self.w, inp)
                 self.acc -= STEP
-        if active and getattr(self, "pop_sound", None):
+        if active and self.sounds:
             listener = self.w["people"][self.pid]
+            t = self.w.get("tornado")
+            wind = weather.dust(self.w["seed"], self.w["tick"], listener["x"], listener["z"]) * 0.38
+            if t and not weather.sheltered(listener["x"], listener["z"]):
+                wind = max(wind, t["strength"] * max(0, 1 - dist(t, listener) / 145) ** 2)
+            for effect, volume in (("gust", wind * 0.75), ("flow", 0.29 if listener.get("pour") else 0)):
+                sound = self.sounds[effect]
+                if volume > 0.005:
+                    r.set_sound_volume(sound, volume)
+                    if not r.is_sound_playing(sound):
+                        r.play_sound(sound)
+                elif r.is_sound_playing(sound):
+                    r.stop_sound(sound)
+            for pid, p in self.w["people"].items():
+                if self.w["tick"] - p.get("shot", -100) < 8 and p["shot"] != self.last_shot.get(pid):
+                    self.last_shot[pid] = p["shot"]
+                    d = dist(listener, p)
+                    if d < 94:
+                        shot = self.sounds["shot"]
+                        slot = self.w["items"].get(p["hold"], {}).get("slot")
+                        r.set_sound_pitch(shot, {"rifle": 0.76, "smg": 1.21}.get(slot, 1))
+                        r.set_sound_volume(shot, 0.62 / (1 + 0.08 * d))
+                        r.play_sound(shot)
             for i, c in self.w["cars"].items():
                 if c.get("pop", 0) > 0 and self.last_pop.get(i) != c["pop_tick"]:
                     self.last_pop[i] = c["pop_tick"]
                     d = math.hypot(listener["x"] - c["x"], listener["z"] - c["z"])
                     if d < 60:
-                        r.set_sound_volume(self.pop_sound, 0.48 / (1 + 0.09 * d))
-                        r.play_sound(self.pop_sound)
+                        r.set_sound_volume(self.sounds["exhaust"], 0.48 / (1 + 0.09 * d))
+                        r.play_sound(self.sounds["exhaust"])
         if active and r.is_key_pressed(r.KEY_ESCAPE):
             self.go("pause")
 
@@ -419,6 +485,9 @@ class Game:
             if k == r.KEY_ESCAPE:
                 self.go("keys")
             elif k in CODES and k:
+                if k == r.KEY_K:
+                    self.message("K tuşu test menüsüne ayrıldı")
+                    return
                 if k == r.KEY_M:
                     self.message("M tuşu oda sahibinin ışınlama menüsüne ayrıldı")
                     return
@@ -462,15 +531,21 @@ class Game:
     def editor(self):
         u = self.ui
         u.title(self.field_label)
+        folder = self.field == "folder"
+        if folder and r.is_key_down(r.KEY_LEFT_CONTROL) and r.is_key_pressed(r.KEY_V):
+            self.buffer = (r.get_clipboard_text() or "").strip().strip('"')[:240]
         ch = r.get_char_pressed()
         while ch:
-            if chr(ch).isprintable() and len(self.buffer) < 18:
+            if chr(ch).isprintable() and len(self.buffer) < (240 if folder else 18):
                 self.buffer += chr(ch)
             ch = r.get_char_pressed()
         if r.is_key_pressed(r.KEY_BACKSPACE) or r.is_key_pressed_repeat(r.KEY_BACKSPACE):
             self.buffer = self.buffer[:-1]
-        u.rect(80, 210, 600, 72, INK)
-        u.text(("•" * len(self.buffer) if self.field == "code" else self.buffer) + "_", 99, 224, 35)
+        u.rect(80, 210, 1100 if folder else 600, 72, INK)
+        u.text(("•" * len(self.buffer) if self.field == "code" else self.buffer) + "_", 99, 224, 35,
+               maxw=1060 if folder else 566)
+        if folder:
+            u.text("Herkesin yazabildiği mevcut klasörün yolunu Ctrl + V ile yapıştır.", 80, 416, 22)
         u.navigation(2)
         if u.button("Tamam", 80, 325, 280):
             v = self.buffer.strip()
@@ -482,12 +557,38 @@ class Game:
                     except ValueError:
                         self.message("Geçerli bir yerel IPv4 adresi yaz")
                         return
+                if folder:
+                    if not v.isprintable() or not Path(v).is_absolute() or not Path(v).is_dir():
+                        self.message("Ortak klasör bulunamadı • Tam yolu kontrol et")
+                        return
+                    self.cfg["shared_folder"] = v
+                    storage.settings(self.cfg)
                 self.values[self.field] = v
                 self.go(self.back)
             else:
                 self.message("Bu alanı doldur")
         if u.button("İptal", 390, 325, 290) or r.is_key_pressed(r.KEY_ESCAPE):
             self.go(self.back)
+
+    def transport_menu(self, back, x, y):
+        mode = self.cfg["lan_mode"]
+        u = self.ui
+        if u.button("Bağlantı", x, y, 525, 48, LAN_MODES[mode]):
+            self.cfg["lan_mode"] = (mode + 1) % len(LAN_MODES)
+            self.rooms.clear()
+            if self.finder:
+                self.finder.close()
+                self.finder = None
+            storage.settings(self.cfg)
+            return
+        if mode == 1:
+            if u.button("Klasör", x, y + 57, 525, 48, self.values["folder"][-24:] or "Seç"):
+                self.edit("folder", "Ortak klasör yolu", back)
+            u.text("İki bilgisayarda aynı klasörü ve oda adını seç.", x, y + 117, 20, GRAY)
+            u.text("Yalnızca izinli ve güvenilir bir paylaşım kullan.", x, y + 146, 20, GRAY)
+        elif mode == 0:
+            u.text("Odayı açan kişi IP adresini Esc ile görebilir.", x, y + 67, 21, GRAY)
+            u.text("Ağ bağlantısına izin yoksa ortak klasörü seç.", x, y + 99, 21, GRAY)
 
     def network_menu(self):
         u = self.ui
@@ -502,29 +603,33 @@ class Game:
                 pass
             except (ValueError, TypeError, RecursionError):
                 self.message("Geçersiz oda duyurusu")
-        u.navigation(8 + len(self.rooms))
+        mode = self.cfg["lan_mode"]
+        u.navigation(9 + (mode == 2) + len(self.rooms))
         for j, (k, t) in enumerate((("name", "Oyuncu adı"), ("room", "Oda adı"), ("code", "Oda şifresi"))):
             value = self.values[k] if k != "code" else "•" * len(self.values[k]) or "Yok"
             if u.button(t, 78, 183 + j * 54, 490, 47, value):
                 self.edit(k, t, "network")
         if u.button("Kapasite", 78, 345, 490, 47, str(self.limit) + " kişi"):
             self.limit = self.limit % 8 + 1 if self.limit < 8 else 2
-        u.text("İlk araç   /   Bozkır 630  •  Dorsesiz", 85, 412, 22, GRAY)
+        u.text("Kayıtlı karakterin için aynı adla katıl.", 85, 412, 21, GRAY)
         if u.button("Yeni oda aç", 78, 466, 490, 53):
             self.go("host")
-        if u.button("Oda ara", 643, 183, 525):
+        self.transport_menu("network", 643, 183)
+        if mode == 2 and u.button("Oda ara", 643, 237, 525):
             if self.finder:
                 self.finder.close()
             self.rooms = {}
             self.finder = network.discover()
             self.message("Yerel ağ taranıyor • IP ile de katılabilirsin")
         for j, (ip, info) in enumerate(self.rooms.items()):
-            if u.button(info, 643, 240 + j * 44, 525, 41, ip):
+            if u.button(info, 643, 290 + j * 44, 525, 41, ip):
                 self.values["ip"] = ip
-        if u.button("Sunucu IP adresi", 643, 466, 525, 53, self.values["ip"] or "Gir"):
+        if mode != 1 and u.button("Sunucu IP adresi", 643, 520, 525, 48, self.values["ip"] or "Gir"):
             self.edit("ip", "Sunucu IP adresi", "network")
-        if u.button("Katıl", 643, 529, 525, 53):
-            if not self.values["ip"]:
+        if u.button("Katıl", 643, 579, 525, 48):
+            if mode == 1 and not self.values["folder"]:
+                self.message("Önce ortak klasörü seç")
+            elif mode != 1 and not self.values["ip"]:
                 self.message("Listeden bir oda seç veya sunucunun IP adresini yaz")
             else:
                 self.begin("join")
@@ -578,6 +683,44 @@ class Game:
         if load:
             u.text("Yerel ağ kayıtlarını açınca oda yeniden kurulur.", 80, 455, 21, GRAY)
 
+    def test_menu(self):
+        if self.client or r.is_key_pressed(r.KEY_K) or r.is_key_pressed(r.KEY_ESCAPE):
+            self.go("game")
+            return
+        u = self.ui
+        u.title("Test menüsü")
+        groups = (("Hazır araçlar", (*MODELS, "rocket_car", "mahmut_car")), ("Boya ve savunma", (*customs.SPRAYS, "seat_0", "rifle")),
+                  ("Çıkartma ve servis", (*customs.DECALS, "motor", "diesel", "oil", "empty_can", "tornado")))
+        u.navigation(1 + sum(len(choices) for _, choices in groups))
+        for column, (title, choices) in enumerate(groups):
+            x = 78 + column * 383
+            u.text(title, x, 191, 23, AMBER, 1)
+            for row, choice in enumerate(choices):
+                y = 220 + row * 47
+                if choice == "empty_can":
+                    name = "Boş bidon"
+                elif choice == "seat_0":
+                    name = "Koltuk • Kabin / çatı"
+                elif choice == "tornado":
+                    name = "Hortum başlat"
+                elif choice == "rocket_car":
+                    name = "Roketli Poyraz V12"
+                elif choice == "mahmut_car":
+                    name = "Mahmut • Poyraz V12"
+                elif choice in ("motor", "diesel"):
+                    name = "Dizel V8 motor" if choice == "motor" else "Motorin bidonu"
+                else:
+                    name = MODELS[choice][0] if choice in MODELS else NAMES[choice]
+                if u.button(name, x, y, 355, 45):
+                    self.message(test_supply(self.w, self.w["people"][self.pid], choice))
+                    self.go("game")
+                    return
+                if choice in customs.SPRAYS:
+                    u.circle(x + 303, y + 24, 11, customs.SPRAYS[choice])
+        u.text("Poyraz’ın motoru arkada. Roketli modelde iki roketi araç şalteriyle ateşle.", 461, 610, 20)
+        if u.button("Kapat", 78, 657, 280, 46, "K"):
+            self.go("game")
+
     def shop_menu(self):
         p = self.w["people"][self.pid]
         if not devices.counter(self.w, p) or r.is_key_pressed(r.KEY_ESCAPE):
@@ -586,32 +729,30 @@ class Game:
         u = self.ui
         u.title("Yol marketi")
         u.text(f"{p.get('cash', devices.START)} TL", 1160, 117, 38, AMBER, 1, 1)
-        u.navigation(len(devices.PRICES) + 2)
+        u.navigation(len(devices.PRICES) + 1 + bool(p["hold"]))
+        u.text("Ekipman", 80, 177, 23, AMBER, 1)
+        u.text("Çıkartmalar", 662, 177, 23, AMBER, 1)
+        first = len(devices.PRICES) - len(customs.STICKERS)
         for i, (slot, cost) in enumerate(devices.PRICES.items()):
-            if u.button(
-                NAMES[slot],
-                80,
-                191 + 56 * i,
-                547,
-                49,
-                f"{cost} TL",
-                active=not p["hold"] and p.get("cash", devices.START) >= cost,
-            ):
+            sticker = i >= first
+            x, y = (662, 212 + 49 * (i - first)) if sticker else (80, 212 + 49 * i)
+            thumb = self.scene.photos.get(slot)
+            if u.button(NAMES[slot], x, y, 530, 45, f"{cost} TL", thumbnail=thumb,
+                        active=not p["hold"] and p.get("cash", devices.START) >= cost):
                 self.purchase = i
                 self.go("game")
                 return
         o = self.w["items"].get(p["hold"])
-        u.text("Elindeki eşya", 703, 193, 24, GRAY, 1)
-        u.text(NAMES[o["slot"].split("_")[0]] if o else "Elin boş", 703, 232, 28, AMBER, 1)
-        if u.button("Sat", 703, 291, 444, 52, f"{devices.resale(o)} TL" if o else "", active=bool(o)):
-            self.purchase = -1
-            self.go("game")
-            return
-        u.text("Almak için elini boşalt.", 703, 379, 22, GRAY)
-        u.text("Cihazları ve şalteri Z ile sabitle.", 703, 435, 22)
-        u.text("X ile anahtarı al. E ile önce şalteri,", 703, 467, 22)
-        u.text("sonra çalıştıracağı cihazları seç.", 703, 499, 22)
-        if u.button("Kapat", 80, 607, 279, 49):
+        if o:
+            label = NAMES[o["slot"].split("_")[0]] + " sat"
+            if u.button(label, 80, 568, 530, 50, f"+{devices.resale(o)} TL"):
+                self.purchase = -1
+                self.go("game")
+                return
+        else:
+            u.text("Fotoğrafı kaputta veya kapıda önizle.", 80, 567, 21, GRAY)
+            u.text("Cihazı Z ile sabitle, X ile şaltere bağla.", 80, 599, 21, GRAY)
+        if u.button("Kapat", 80, 645, 279, 47, "Esc"):
             self.go("game")
 
     def teleport_menu(self):
@@ -695,7 +836,8 @@ class Game:
             u.text("Oyun ağda devam ediyor", 569, 218, 29, AMBER, 1)
             if self.host:
                 ips = "  /  ".join(self.host.addresses) or "Yerel ağ adresi bulunamadı"
-                u.text("IP   " + ips, 569, 269, 25, maxw=625)
+                address = "Ortak klasör   •   " + self.host.title if self.host.room else "IP   " + ips
+                u.text(address, 569, 269, 25, maxw=625)
                 u.text("M   Işınlama menüsü", 569, 598, 23, AMBER)
             for j, p in enumerate(self.w["people"].values()):
                 u.text(p["name"], 569, 317 + j * 33, 22)
@@ -746,6 +888,11 @@ class Game:
             try:
                 self.update(dt)
             except ERRORS as e:
+                if self.host and self.host.room and self.host.room.error:
+                    self.save()
+                    self.end()
+                    self.message("Klasör bağlantısı kesildi • Dünya kaydedildi")
+                    return
                 if not self.client:
                     raise
                 self.end()
@@ -789,6 +936,9 @@ class Game:
             elif self.mode == "pause":
                 if not was_playing:
                     self.pause()
+            elif self.mode == "tester":
+                if not was_playing:
+                    self.test_menu()
             elif self.mode == "shop":
                 if not was_playing:
                     self.shop_menu()
@@ -840,7 +990,7 @@ def run(notice="", confirm_update=False):
         game.message(notice)
     r.init_audio_device()
     if r.is_audio_device_ready():
-        game.pop_sound = r.load_sound("assets/exhaust.wav")
+        game.sounds = {k: r.load_sound(f"assets/{k}.wav") for k in ("exhaust", "flow", "shot", "gust")}
     try:
         while not game.done:
             if r.window_should_close():
@@ -866,7 +1016,8 @@ def run(notice="", confirm_update=False):
     finally:
         game.shutdown()
         if r.is_audio_device_ready():
-            r.unload_sound(game.pop_sound)
+            for sound in game.sounds.values():
+                r.unload_sound(sound)
             r.close_audio_device()
         game.ui.close()
         r.close_window()

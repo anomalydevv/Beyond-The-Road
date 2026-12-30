@@ -18,12 +18,15 @@ from .layout import (
 )
 from .mesh import BLACK, IRON, IVORY, ORANGE, PAINT, SILVER, WHITE, Geo
 
-WINCH_HALF_WIDTH = 3.8
-WINCH_NEAR = 7.1
-WINCH_FAR = 18.0
 KINGPIN = -3.18
 FIFTH = 3.44
 DECK = 1.336
+BOX_WIDTH = 3.60
+CLEAR_HALF = BOX_WIDTH / 2 - 0.12
+HINGE = 5.11
+RAMP_RUN = 5.4
+RAMP_END = HINGE + RAMP_RUN
+RAMP_LENGTH = hypot(RAMP_RUN, DECK)
 CHROME = 247
 
 
@@ -42,9 +45,9 @@ def transporter(seed):
 
 def box(t):
     if t.get("box"):
-        extra = 3.85 if t.get("ramp") else 0
+        extra = RAMP_RUN if t.get("ramp") else 0
         x, _, z = world(t, 0, 0, 0.76 + extra / 2)
-        return x, z, 2.68, 8.66 + extra, t["a"]
+        return x, z, BOX_WIDTH, 8.66 + extra, t["a"]
     return t["x"], t["z"], 2.49, 7.14, t["a"]
 
 
@@ -52,14 +55,16 @@ def walkway(t, x, z):
     if not t.get("box"):
         return None
     u, v = rotate(x - t["x"], z - t["z"], -t["a"])
-    if abs(u) > 0.98 or v < -2.89 or v > (9.35 if t["ramp"] else 4.71):
+    if abs(u) > CLEAR_HALF - 0.26 or v < -2.89 or v > (RAMP_END + 0.41 if t["ramp"] else 4.71):
         return None
     return u, v
 
 
 def deck_height(t, v, surface):
-    top = t["y"] + DECK * cos(t["pitch"]) - min(v, 5.11) * sin(t["pitch"])
-    return top + (surface - top) * clamp((v - 5.11) / 3.81, 0, 1)
+    top = t["y"] + DECK * cos(t["pitch"]) - min(v, HINGE) * sin(t["pitch"])
+    if v >= RAMP_END:
+        return surface
+    return top + (t.get("foot_y", surface) - top) * clamp((v - HINGE) / RAMP_RUN, 0, 1)
 
 
 def walking_block(t, x, z, walker):
@@ -70,7 +75,7 @@ def walking_block(t, x, z, walker):
     # Entry from outside is only possible at the low end of the ramp.
     if walkway(t, walker["x"], walker["z"]):
         return False
-    return not t["ramp"] or walkway(t, x, z)[1] < 8.78
+    return not t["ramp"] or walkway(t, x, z)[1] < RAMP_END - 0.16
 
 
 def pin_distance(c, t):
@@ -111,7 +116,7 @@ def hitch(w, key):
     if cos(c["a"] - t["a"]) < 0.79:
         return "Dorseyle aynı yöne hizalan"
     if t.get("ramp"):
-        return "Önce H ile rampayı kapat"
+        return "Önce rampayı kapat"
     if not move(w, t, c):
         return "Dorse çevresinde yeterli yer yok"
     c["trailer"] = i
@@ -130,9 +135,10 @@ def move(w, t, c, exclude=None):
         if o is not c and o is not exclude and not o.get("carrier") and dist(c, o) < 20
     )
     blocks.extend(box(other) for other in w["trailers"].values() if other is not t)
-    for d in (-2.34, -1.14, 0, 1.14, 2.34, 3.87) if t.get("box") else (-2.34, -1.14, 0, 1.14, 2.34):
+    radius = BOX_WIDTH / 2 if t.get("box") else 1.175
+    for d in (-1.76, -0.5, 0.76, 2.02, 3.3) if t.get("box") else (-2.34, -1.14, 0, 1.14, 2.34):
         u, v = rotate(0, d, a)
-        if any(hit(x + u, z + v, b, 1.175) for b in blocks):
+        if any(hit(x + u, z + v, b, radius) for b in blocks):
             return False
     dy = y - (c["y"] - FIFTH * sin(c["pitch"]))
     t["pitch"] = atan2(-dy, 2.32 - KINGPIN)
@@ -167,7 +173,11 @@ def tractor(g, detail):
     B(0, 0.903, -0.094, 2.17, 0.069, 3.12, 0x392D21, 241)
     B(0, 1.152, f + 0.052, 2.28, 0.719, 0.096, paint, 254)
     B(0, 1.148, e - 0.044, 2.34, 0.742, 0.115, paint, 254)
-    B(0, 0.979, 1.789, 1.315, 0.382, 0.439, 0x33424A)
+    # Open storage chest under the rear lid.
+    B(0, 0.818, 2.30, 1.315, 0.044, 0.72, 0x33424A)
+    for side in (-1, 1):
+        B(0.636 * side, 1.005, 2.30, 0.043, 0.33, 0.72, 0x33424A)
+        B(0, 1.005, 2.30 + side * 0.34, 1.23, 0.33, 0.039, 0x33424A)
     B(0, 0.747, 0, 1.316, 0.139, 7.72, BLACK)
     C(0, 0.891, -h + 0.092, 2.409, 1.094, 0.213, 0.065, paint, 254)
     C(0, 0.894, -h - 0.03, 1.378, 0.978, 0.112, 0.034, BLACK)
@@ -247,7 +257,7 @@ def tyre(side, near):
     return g
 
 
-def flatbed(towed):
+def flatbed(towed, enclosed_body=False):
     g = Geo()
     B, R = g.box, g.rod
     B(0, 1.247, 0, 2.496, 0.122, 7.126, IRON)
@@ -257,11 +267,12 @@ def flatbed(towed):
         B(0, 1.138, j * 0.757, 2.234, 0.095, 0.138, IRON)
     for side in (-1, 1):
         B(side * 0.584, 1.016, 0.431, 0.115, 0.332, 5.88, BLACK)
-        B(side * 1.238, 1.392, 0, 0.071, 0.178, 7.166, 0x287577)
-        for j in range(-4, 5):
-            B(side * 1.273, 1.376, j * 0.813, 0.034, 0.082, 0.379, IVORY if j % 2 else ORANGE, 250)
-            B(side * 1.221, 1.601, j * 0.82, 0.066, 0.481, 0.074, IRON)
-        B(side * 1.221, 1.856, 0, 0.069, 0.068, 7.134, SILVER, CHROME)
+        if not enclosed_body:
+            B(side * 1.238, 1.392, 0, 0.071, 0.178, 7.166, 0x287577)
+            for j in range(-4, 5):
+                B(side * 1.273, 1.376, j * 0.813, 0.034, 0.082, 0.379, IVORY if j % 2 else ORANGE, 250)
+                B(side * 1.221, 1.601, j * 0.82, 0.066, 0.481, 0.074, IRON)
+            B(side * 1.221, 1.856, 0, 0.069, 0.068, 7.134, SILVER, CHROME)
         B(side * 0.813, 0.875, -1.28, 0.171, 0.649, 0.196, IRON)
         if not towed:
             B(side * 0.813, 0.329, -1.28, 0.124, 0.62, 0.134, SILVER, CHROME)
@@ -283,32 +294,58 @@ def flatbed(towed):
 def sync_vehicle(w, t):
     c = w["cars"].get(t.get("vehicle"))
     if c:
-        y, z = rotate(DECK + 0.055, 0.86, t["pitch"])
-        x, y, z = world(t, 0, y, z)
-        c.update(x=x, y=y, z=z, a=t["a"], pitch=t["pitch"], roll=0, speed=0, side=0, rise=0)
-
-
-def loading_area(w, p):
-    for key, t in w["trailers"].items():
-        if t.get("box"):
-            u, v = rotate(p["x"] - t["x"], p["z"] - t["z"], -t["a"])
-            if abs(u) < WINCH_HALF_WIDTH + 2 and 2.5 < v < WINCH_FAR + 2:
-                return key, t
-    return None
+        u, depth, angle = t.get("parking", (0, 0.86, 0))
+        x, _, z = world(t, u, 0, depth)
+        y = deck_height(t, depth, t["y"])
+        c.update(x=x, y=y, z=z, a=t["a"] + angle, pitch=t["pitch"] * cos(angle),
+                 roll=-t["pitch"] * sin(angle), speed=0, side=0, rise=0)
 
 
 def loading_offset(t, c):
     return rotate(c["x"] - t["x"], c["z"] - t["z"], -t["a"])
 
 
-def in_range(t, c):
+def loading_area(w, p):
+    for key, t in w["trailers"].items():
+        if t.get("box"):
+            u, v = loading_offset(t, p)
+            if abs(u) < 5 and (2.5 < v < RAMP_END + 5 or ("model" in p and on_ramp(t, p))):
+                return key, t
+    return None
+
+
+def footprint(model, angle):
+    width, length = MODELS[model][1:3]
+    ca, sa = abs(cos(angle)), abs(sin(angle))
+    return (width * ca + length * sa) / 2, (length * ca + width * sa) / 2
+
+
+def drive_lane(t, c, x, z, angle):
+    if not t.get("ramp") or t["vehicle"] or c["model"] == "truck" or c["flip"]:
+        return False
+    u, v = rotate(x - t["x"], z - t["z"], -t["a"])
+    half_width, half_length = footprint(c["model"], angle - t["a"])
+    return abs(u) + half_width <= CLEAR_HALF and -3.14 <= v - half_length <= RAMP_END
+
+
+def on_ramp(t, c):
+    return drive_lane(t, c, c["x"], c["z"], c["a"])
+
+
+def parking_tip(t, c):
+    if t["vehicle"]:
+        return "Dorse dolu"
+    if not t["ramp"]:
+        return "Önce araçtan inip rampayı aç"
     u, v = loading_offset(t, c)
-    return (
-        c["model"] != "truck"
-        and not c.get("carrier")
-        and abs(u) <= WINCH_HALF_WIDTH
-        and WINCH_NEAR <= v <= WINCH_FAR
-    )
+    width, length = footprint(c["model"], c["a"] - t["a"])
+    if abs(u) + width > CLEAR_HALF:
+        return "Rampayı ortala ve düz yaklaş"
+    if not on_ramp(t, c) or v + length > HINGE - 0.18:
+        return "Rampadan tamamen içeri sür"
+    if abs(c["speed"]) > 0.1 or abs(c["side"]) > 0.1:
+        return "Sabitlemek için dur"
+    return ""
 
 
 def driver_tip(w, c, key):
@@ -317,149 +354,115 @@ def driver_tip(w, c, key):
     area = loading_area(w, c)
     if not area:
         return ""
-    t = area[1]
-    if t["vehicle"]:
-        return "Dorse dolu"
-    u, v = loading_offset(t, c)
-    if v < WINCH_NEAR:
-        return f"Dorseden {WINCH_NEAR + 0.1 - v:.1f} m uzaklaş"
-    if v > WINCH_FAR:
-        return "Biraz daha yaklaş"
-    if abs(u) > WINCH_HALF_WIDTH:
-        return f"Rampaya doğru {abs(u) - WINCH_HALF_WIDTH + 0.1:.1f} m yanaş"
-    if abs(c["speed"]) > 0.45 or abs(c["side"]) > 0.5:
-        return "Vinç menzilindesin • Dur"
-    return key + "  Otomatik yükle"
+    return parking_tip(area[1], c) or key + "  Aracı sabitle"
 
 
-def cargo_action(w, p, winch):
+def toggle_ramp(w, t):
+    if t["ramp"]:
+        if any(on_ramp(t, c) for c in w["cars"].values()):
+            return "Önce aracı sabitle veya indir"
+        if any(
+            not q["car"] and not q.get("dead") and (pos := walkway(t, q["x"], q["z"])) and pos[1] > 4.71
+            for q in w["people"].values()
+        ):
+            return "Rampada biri var"
+        t["ramp"] = False
+        t.pop("foot_y", None)
+        return "Rampa kapandı"
+
+    blocks = list(obstacles(w, t["z"]))
+    blocks.extend(box(o) for o in w["trailers"].values() if o is not t)
+    blocks.extend(carbox(c) for c in w["cars"].values() if not c.get("carrier"))
+    for j in range(17):
+        depth = HINGE + CLEAR_HALF + (RAMP_RUN - 2 * CLEAR_HALF) * j / 16
+        x, _, z = world(t, 0, 0, depth)
+        if any(hit(x, z, b, CLEAR_HALF) for b in blocks):
+            return "Rampanın arkasını boşalt"
+    for q in w["people"].values():
+        if not q.get("dead") and not q["car"]:
+            u, v = loading_offset(t, q)
+            if abs(u) < CLEAR_HALF + 0.3 and 4.71 < v < RAMP_END + 0.32:
+                return "Rampanın yanına geç"
+    x, _, z = world(t, 0, 0, RAMP_END)
+    t.update(ramp=True, foot_y=ground(x, z, w["seed"]))
+    return "Rampa açıldı"
+
+
+def cargo_action(w, p, secure):
     driver = p["car"]
-    if driver and (not winch or p["seat"] != "seat_0"):
-        return "Vinci sürücü kullanabilir"
+    if driver and (not secure or p["seat"] != "seat_0"):
+        return "Aracı sürücü sabitleyebilir"
     area = loading_area(w, w["cars"][driver] if driver else p)
     if not area:
         return "Beyaz dorsenin arkasına yaklaş"
     key, t = area
     if t["tow"] and abs(w["cars"][t["tow"]]["speed"]) > 0.1:
         return "Önce çekiciyi durdur"
-    occupants = [
-        point
-        for q in w["people"].values()
-        if not q.get("dead") and not q["car"]
-        if (point := walkway(t, q["x"], q["z"]))
-    ]
-    if winch and occupants:
-        return "Vinç için dorsenin içini ve rampayı boşalt"
-    if not winch and t["ramp"]:
-        if any(v > 4.71 for _, v in occupants):
-            return "Rampada biri var"
-        t["ramp"] = False
-        return "Rampa kapandı"
-
-    loading = winch and not t["vehicle"]
-    if driver and not loading:
-        return "Dorse dolu • İndirmek için araçtan in"
-    if loading:
-        options = [i for i, c in w["cars"].items() if in_range(t, c)]
-        if driver:
-            if driver not in options:
-                return "Otomobili beyaz dorsenin arkasına getir"
-            i = driver
-        else:
-            if not options:
-                return "Otomobili rampanın arkasına getir"
-            if len(options) > 1:
-                return "Yüklenecek aracın sürücü koltuğundan vinci kullan"
-            i = options[0]
-        c = w["cars"][i]
-        if c["flip"] or abs(c["speed"]) > 0.45 or abs(c["side"]) > 0.5:
-            return "Aracı düzelt ve durdur"
-        if any(i in (q["car"], q.get("cabin")) and (not driver or q is not p) for q in w["people"].values()):
-            return "Önce herkes araçtan insin"
-        u, v = loading_offset(t, c)
-    elif winch:
+    if not secure:
+        return toggle_ramp(w, t)
+    if not t["ramp"]:
+        return "Önce rampayı aç"
+    others = [q for q in w["people"].values() if q is not p and not q.get("dead")]
+    if any(not q["car"] and walkway(t, q["x"], q["z"]) for q in others):
+        return "Dorseyi ve rampayı boşalt"
+    if not driver:
+        if loading_offset(t, p)[1] > RAMP_END + 0.5:
+            return "Rampaya yaklaş"
         i = t["vehicle"]
+        if not i:
+            return "Aracı rampadan içeri sür"
+        if p["hold"] or p.get("cabin"):
+            return "Elin boşken rampanın yanına geç"
         c = w["cars"][i]
-        u, v = 0.0, 12.65
-    else:
-        i = None
-        u, v = 0.0, 7.8
+        if "seat_0" not in c["parts"]:
+            return "Sürücü koltuğu eksik"
+        t.update(vehicle="", payload=0)
+        t.pop("parking", None)
+        c.update(carrier="", gear=0)
+        p.update(car=i, last_car=i, seat="seat_0", a=c["a"], look=0, x=c["x"], y=c["y"], z=c["z"],
+                 drag="", drag_car=None, grip=0, vy=0)
+        return "Bağlar çözüldü • Motoru çalıştır ve rampadan in"
 
-    # Check the approach as well as the full ramp swing, also for offset approaches.
-    blocks = list(obstacles(w, t["z"] + cos(t["a"]) * v))
+    c = w["cars"][driver]
+    tip = parking_tip(t, c)
+    if tip:
+        return tip
+    if "seat_0" not in c["parts"]:
+        return "Sürücü koltuğu eksik"
+    if any(driver in (q["car"], q.get("cabin")) for q in others):
+        return "Önce yolcular insin"
+    if any(other is not c and on_ramp(t, other) for other in w["cars"].values()):
+        return "Rampada başka araç var"
+    blocks = list(obstacles(w, t["z"]))
     blocks.extend(box(o) for o in w["trailers"].values() if o is not t)
-    cars = [carbox(o) for j, o in w["cars"].items() if j != i and not o.get("carrier")]
-    people = [q for q in w["people"].values() if not q.get("dead") and not q["car"]]
-    start = 5.6 if winch else 6.32
-    centre_at = min(8.85, (v + start) / 2)
-    for j in range(21):
-        depth = start + (v - start) * j / 20
-        lateral = u * clamp((depth - centre_at) / (v - centre_at), 0, 1)
-        x, _, z = world(t, lateral, 0, depth)
-        if any(hit(x, z, b, 1.24) for b in blocks):
-            return "Yükleme alanı kapalı"
-        if any(hit(x, z, b, 1.24) for b in cars):
-            return "Rampanın arkasını boşalt"
-        if any(hypot(x - q["x"], z - q["z"]) < 1.53 for q in people):
-            return "Rampanın yanına geç" if not winch else "Yükleme alanında biri var"
-    if not winch:
-        t["ramp"] = True
-        return "Rampa indi • Vinç hazır"
-    if not loading:
-        x, _, z = world(t, 0, 0, v)
-        dest = (x, z, *MODELS[c["model"]][1:3], t["a"])
-        if any(hit(q["x"], q["z"], dest) for q in people):
-            return "İndirme alanında biri var"
-        for d in (-1, 0, 1):
-            dx, dz = rotate(0, d * (dest[3] - dest[2]) * 0.5, t["a"])
-            if any(hit(x + dx, z + dz, b, dest[2] * 0.52) for b in blocks + cars):
-                return "İndirme alanı dolu"
-        c.update(x=x, y=ground(x, z, w["seed"]), z=z, pitch=0, carrier="")
-        t.update(vehicle="", payload=0, ramp=True)
-        return "Araç indirildi"
-
-    if driver:
-        for side in (-2.23, 2.23, -3.1, 3.1):
-            x, _, z = world(t, side, 0, 5.97)
-            if any(hit(x, z, b, 0.44) for b in blocks + cars):
-                continue
-            if any(hypot(x - q["x"], z - q["z"]) < 0.78 for q in people):
-                continue
-            p.update(
-                x=x, y=ground(x, z, w["seed"]), z=z, car="", seat="", height=1.65, drag_car=None, look=0.0
-            )
-            break
-        else:
-            return "Rampanın yanında inmek için yer yok"
-    t.update(vehicle=i, payload=MODELS[c["model"]][3], ramp=not bool(driver))
-    c.update(
-        carrier=key,
-        gear=0,
-        turn=0,
-        open={},
-        hinges={},
-        running=False,
-        lights=False,
-        brake=False,
-        handbrake=False,
-        slide=0.0,
-        boost=False,
-        rpm=0.0,
-        travel=[0.0] * 4,
-    )
+    blocks.extend(carbox(o) for o in w["cars"].values() if o is not c)
+    for side in (-2.5, 2.5, -3.2, 3.2):
+        x, _, z = world(t, side, 0, HINGE + 0.8)
+        if any(hit(x, z, b, 0.44) for b in blocks):
+            continue
+        if any(hypot(x - q["x"], z - q["z"]) < 0.78 for q in others):
+            continue
+        p.update(x=x, y=ground(x, z, w["seed"]), z=z, car="", seat="", height=1.65, drag_car=None, look=0)
+        break
+    else:
+        return "Rampanın yanında inmek için yer yok"
+    t.update(vehicle=driver, payload=MODELS[c["model"]][3],
+             parking=(*loading_offset(t, c), c["a"] - t["a"]))
+    c.update(carrier=key, gear=0, turn=0, open={}, hinges={}, running=False, lights=False,
+             brake=False, handbrake=False, parked=False, lever=0, slide=0, boost=False, rpm=0, travel=[0.0] * 4)
     sync_vehicle(w, t)
-    return "Araç sabitlendi • Rampa kapandı" if driver else "Araç sabitlendi • Rampayı kapat"
+    return "Araç sabitlendi • Rampayı kapat"
 
 
 def enclosed(towed, loaded):
-    g = flatbed(towed)
+    g = flatbed(towed, enclosed_body=True)
     B = g.box
-    B(0, 1.24, 4.31, 2.58, 0.18, 1.56, IRON)
-    B(0, DECK - 0.02, 4.31, 2.55, 0.04, 1.56, 0xA17C52, 242)
-    B(0, 2.72, -3.52, 2.62, 2.78, 0.09, 0xF4F4EF)
-    B(0, 4.115, 0.76, 2.66, 0.10, 8.65, 0xF8F7F1)
+    B(0, 1.24, 0.76, BOX_WIDTH - 0.06, 0.18, 8.66, IRON)
+    B(0, DECK - 0.02, 0.76, BOX_WIDTH - 0.1, 0.04, 8.66, 0xA17C52, 242)
+    B(0, 2.72, -3.52, BOX_WIDTH - 0.04, 2.78, 0.09, 0xF4F4EF)
+    B(0, 4.115, 0.76, BOX_WIDTH, 0.10, 8.65, 0xF8F7F1)
     for side in (-1, 1):
-        x = 1.303 * side
+        x = (BOX_WIDTH / 2 - 0.04) * side
         B(x, 2.7, 0.76, 0.06, 2.75, 8.6, 0xF5F5F0)
         for j in range(35):
             B(x + side * 0.036, 2.77, -3.45 + j * 0.248, 0.019, 2.46, 0.035, 0xDFE1DF)
@@ -469,7 +472,7 @@ def enclosed(towed, loaded):
             B(x + side * 0.062, 1.39, -3.13 + 0.6 * j, 0.012, 0.052, 0.52, 0xD33D23 if j % 2 else IVORY, 250)
         for z in (-3.51, 5.03):
             B(x, 2.74, z, 0.133, 2.81, 0.13, IRON)
-        B(side * 0.98, 1.18, 5.094, 0.42, 0.114, 0.055, 0xA71812, 244)
+        B(side * 1.43, 1.18, 5.094, 0.42, 0.114, 0.055, 0xA71812, 244)
     # Timber pallets stow upright against the headboard when carrying a car.
     for j in range(2):
         x = (j - 0.5) * 1.14
@@ -485,12 +488,14 @@ def enclosed(towed, loaded):
 
 def ramp(opened):
     g = Geo()
-    length = 4.04 if opened else 2.72
+    length = RAMP_LENGTH if opened else 2.72
     for j in range(2):
-        x = (j - 0.5) * 1.26
-        g.box(x, 0, length / 2, 1.25, 0.075, length, 0xEDEDE5)
-        for k in range(14):
-            g.box(x, 0.048, (k + 0.5) * length / 14, 1.23, 0.026, 0.069, IRON)
+        x = (j - 0.5) * (CLEAR_HALF + 0.04)
+        g.box(x, 0, length / 2, CLEAR_HALF + 0.03, 0.075, length, 0xEDEDE5)
+        for k in range(20):
+            g.box(x, 0.048, (k + 0.5) * length / 20, CLEAR_HALF, 0.026, 0.069, IRON)
+        if opened:
+            g.box(x * 1.94, 0.06, length / 2, 0.075, 0.035, length, ORANGE)
         g.box(x, -0.066, length / 2, 0.038, 0.064, length, SILVER, CHROME)
         g.box(x, -0.09, length * 0.22, 0.42, 0.052, 0.054, BLACK)
     return g

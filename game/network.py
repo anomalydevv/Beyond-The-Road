@@ -9,14 +9,16 @@ import select
 import socket
 import time
 
+from .folderlink import Room
 from .sim import action, dist, player, remove_player, teleport
 from .storage import restore
 
 PORT = 41738
-PROTOCOL = 6
+PROTOCOL = 8
 HELLO = f"DUSTBOUND/LAN/{PROTOCOL}".encode()
-KEYS = {"gas", "brake", "left", "right", "hand", "run", "duck", "auto", "polish", "boost", "fire"}
+KEYS = {"gas", "brake", "left", "right", "hand", "run", "duck", "auto", "polish", "boost", "fire", "flow"}
 ACTIONS = {
+    "dose",
     "weld",
     "snap",
     "power",
@@ -25,7 +27,7 @@ ACTIONS = {
     "shoot",
     "respawn",
     "ramp",
-    "winch",
+    "secure",
     "use",
     "take",
     "enter",
@@ -36,11 +38,14 @@ ACTIONS = {
     "remove",
     "ignition",
     "lights",
+    "park",
     "jump",
     "drop",
     "reach",
+    "lift",
     "rotate",
     "tilt",
+    "roll",
     "release",
     "fill",
 }
@@ -98,10 +103,12 @@ def address():
 
 
 class Peer:
-    def __init__(self, s):
+    def __init__(self, s, shared=False):
         self.s = s
-        self.s.setblocking(False)
-        self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.shared = shared
+        if not shared:
+            self.s.setblocking(False)
+            self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.pending = bytearray()
         self.buf = bytearray()
         self.last = time.monotonic()
@@ -124,7 +131,7 @@ class Peer:
     def read(self, limit):
         self.flush()
         try:
-            data = self.s.recv(min(limit, 131072))
+            data = self.s.recv(limit if self.shared else min(limit, 131072))
             if not data:
                 raise ConnectionError("Bağlantı kapandı")
             self.buf.extend(data)
@@ -150,7 +157,11 @@ class Peer:
 
 def snapshot(w, p):
     local = {k: w[k] for k in ("clock", "tick", "seed", "doors", "limit", "people", "trailers")}
+    local["camps"] = {i: c for i, c in w.get("camps", {}).items() if dist(c, p) < 300}
+    if t := w.get("tornado"):
+        local["tornado"] = {k: t[k] for k in ("x", "z", "vx", "vz", "born", "side", "strength")}
     local["zombies"] = {i: o for i, o in w.get("zombies", {}).items() if dist(o, p) < 115}
+    local["cash_drops"] = {i: o for i, o in w.get("cash_drops", {}).items() if dist(o, p) < 65}
     local["bodies"] = {
         i: {
             **{k: b[k] for k in ("x", "y", "z", "a", "born")},
@@ -161,26 +172,32 @@ def snapshot(w, p):
     }
     occupied_cars = {q["car"] for q in w["people"].values()}
     local["cars"] = {i: c for i, c in w["cars"].items() if dist(c, p) < 340 or i in occupied_cars}
-    local["items"] = {i: o for i, o in w["items"].items() if dist(o, p) < 125}
+    local["items"] = {i: o for i, o in w["items"].items() if i == p["hold"] or dist(o, p) < 125}
     return local
 
 
 class Host:
-    def __init__(self, w, title, code, port=PORT):
+    def __init__(self, w, title, code, port=PORT, *, folder=None, announce=True):
         self.w = w
         self.title = name(title)
-        self.addresses = addresses()
+        self.addresses = addresses() if folder is None else []
         self.code = code
         self.peers = []
         self.keys = {}
-        self.server = socket.socket()
-        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.server = self.udp = self.room = None
         self.due = 0
+        if folder is not None:
+            self.room = Room(folder, self.title, True)
+            return
+        self.server = socket.socket()
         try:
-            for sock in (self.server, self.udp):
-                sock.bind(("", port))
-                sock.setblocking(False)
+            self.server.bind(("", port))
+            self.server.setblocking(False)
             self.server.listen(12)
+            if announce:
+                self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                self.udp.bind(("", port))
+                self.udp.setblocking(False)
         except OSError:
             self.close()
             raise
@@ -201,7 +218,7 @@ class Host:
         q.send({"id": q.pid})
         return ""
 
-    def poll(self):
+    def advertise(self):
         try:
             data, addr = self.udp.recvfrom(128)
             if data == HELLO and lan(addr[0]):
@@ -214,12 +231,21 @@ class Host:
         except OSError:
             # Discovery can be unavailable even while direct TCP connections work.
             pass
+
+    def poll(self):
+        if self.room and self.room.error:
+            raise ConnectionError("Ortak klasöre ulaşılamadı") from self.room.error
+        if self.udp:
+            self.advertise()
         try:
-            s, addr = self.server.accept()
-            if len(self.peers) >= 15 or not lan(addr[0]):
+            if self.room:
+                s = self.room.accept()
+            else:
+                s, addr = self.server.accept()
+            if len(self.peers) >= 15 or (not self.room and not lan(addr[0])):
                 s.close()
             else:
-                q = Peer(s)
+                q = Peer(s, shared=bool(self.room))
                 self.peers.append(q)
                 q.send({"nonce": q.nonce, "protocol": PROTOCOL})
         except (BlockingIOError, ConnectionAbortedError, ConnectionResetError):
@@ -248,7 +274,7 @@ class Host:
                 q.close()
                 self.peers.remove(q)
         if now >= self.due:
-            self.due = now + 0.048
+            self.due = now + (0.083 if self.room else 0.048)
 
     def move_player(self, source, destination):
         # Local host UI only. Never expose this operation in ACTIONS.
@@ -267,23 +293,29 @@ class Host:
             except OSError:
                 pass
             q.close()
-        self.server.close()
-        self.udp.close()
+        for transport in (self.server, self.udp, self.room):
+            if transport:
+                transport.close()
 
 
 class Client:
-    def __init__(self, ip, nick, code, port=PORT):
-        if not lan(ip):
+    def __init__(self, ip, nick, code, port=PORT, *, folder=None, title=""):
+        if folder is None and not lan(ip):
             raise ValueError("Yerel IPv4 adresi gir")
         self.nick = name(nick)
         self.code = code
-        self.peer = Peer(socket.socket())
-        self.peer.s.connect_ex((ip, port))
-        self.connected = False
+        self.room = Room(folder, name(title), False) if folder is not None else None
+        if self.room:
+            self.peer = Peer(self.room.channel, shared=True)
+        else:
+            self.peer = Peer(socket.socket())
+            self.peer.s.connect_ex((ip, port))
+        self.connected = bool(self.room)
         self.pid = ""
         self.state = None
         self.until = time.monotonic() + 6
         self.next = 0
+        self.flow = False
         self.events = []
         self.tween = {}
 
@@ -321,10 +353,12 @@ class Client:
                 self.state = new
         if cmd and self.pid:
             self.events.extend(cmd[3])
-            if now >= self.next or self.events:
+            flow = "flow" in cmd[2]
+            if now >= self.next or self.events or flow != self.flow:
                 q.send({"input": [*cmd[:3], self.events[:16]]})
+                self.flow = flow
                 self.events.clear()
-                self.next = now + 0.03
+                self.next = now + (0.06 if self.room else 0.03)
         q.flush()
 
     def view(self):
@@ -343,6 +377,8 @@ class Client:
 
     def close(self):
         self.peer.close()
+        if self.room:
+            self.room.close()
 
 
 def discover():

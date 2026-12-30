@@ -3,7 +3,9 @@ import unittest
 from unittest.mock import patch
 
 from game.actors import pose
-from game.layout import MODELS, PROFILE, SLOTS
+from game.interaction import cabin_target, seat_eye
+from game.layout import MODELS, PROFILE, SLOTS, brake_lever, ground
+from game.ui import driving_tip
 from game.physics import vehicle
 from game.sim import action, enter, new_world, player, tick
 from main import Game
@@ -21,6 +23,48 @@ class Cabin(unittest.TestCase):
     def move(self, *keys, frames=38):
         for _ in range(frames):
             tick(self.w, {"0": keys})
+
+    def test_parking_lever_and_hill_start(self):
+        for model in MODELS:
+            with self.subTest(model=model):
+                self.setup_car(model)
+                c, p = self.c, self.p
+                c.update(gear=1, running=True)
+                enter(self.w, p, "0")
+                action(self.w, p, "use")
+                self.assertFalse(c["open"])
+                for parked in (True, False):
+                    x, y, z = seat_eye(c, p["seat"], -1)
+                    u, h, v = brake_lever(c)[2]
+                    dx, dz = c["x"] + u - x, c["z"] + v - z
+                    p["a"] = math.atan2(dx, -dz)
+                    p["look"] = math.atan2(c["y"] + h - y, math.hypot(dx, dz)) + 0.054
+                    self.assertEqual(cabin_target(c, p), "park")
+                    action(self.w, p, "take")
+                    self.move(frames=25)
+                    self.assertEqual(c["parked"], parked)
+                    self.assertEqual(c["lever"], float(parked))
+                c.update(x=36, z=-141, y=ground(36, -141, 44))
+                action(self.w, p, "park")
+                self.move("gas", frames=60)
+                self.assertAlmostEqual(c["speed"], 0)
+                self.assertIn("bırak", driving_tip(c, str, False))
+                action(self.w, p, "park")
+                self.move("gas", frames=180)
+                self.assertLess(c["z"], -142)
+
+    def test_manual_clutch_and_lights(self):
+        self.setup_car("sedan")
+        enter(self.w, self.p, "0")
+        self.c.update(gear=1, running=True)
+        self.move("gas", "run")
+        self.assertGreater(self.c["rpm"], 4000)
+        self.assertAlmostEqual(self.c["speed"], 0)
+        self.move("gas")
+        self.assertGreater(self.c["speed"], 0)
+        for state in (True, False):
+            action(self.w, self.p, "lights")
+            self.assertEqual(self.c["lights"], state)
 
     def test_crouch_crosses_only_a_real_opening(self):
         for model in MODELS:

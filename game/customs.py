@@ -1,5 +1,6 @@
-"""Physical paint cans and door graphics."""
+"""Vehicle finishes. A preview and a purchase use the same panel selection."""
 
+from .layout import MODELS, PROFILE, SLOTS, cabin, part
 from .mesh import BLACK, IVORY, SILVER
 
 SPRAYS = {
@@ -11,6 +12,69 @@ SPRAYS = {
     "whitecan": 0xECE7D7,
 }
 DECALS = {"race": 1, "bolt": 2, "cleaner": 0}
+PHOTOS = ("mahmut", "ismail", "baran", "spor", "ekip", "ibo2")
+STICKERS = (*PHOTOS, *DECALS)
+
+
+def projection(model, panel, ratio):
+    # Local coordinates stay attached when a door swings or a hood opens.
+    sport = model in ("sport", "poyraz")
+    if panel == "hood":
+        width, length = MODELS[model][1:3]
+        depth = length / 2 + cabin(model)[0]
+        # Keep the portrait clear of the two slatted vents.
+        start = depth * 0.457 if sport else 0.24
+        end = depth * 0.955
+        h = min(end - start, (width - 0.61) / ratio)
+        return 0, -(start + end) / 2, -1 / (h * ratio), -1 / h
+    _, _, waist, span = PROFILE[model]
+    # The lower trim crosses at 0.206 m. Leave the handle side free.
+    low, high = 0.25, waist - 0.413 - (0.31 if model in ("pickup", "truck", "van") else 0.13)
+    if sport:
+        low, high = 0.012, 0.37
+    elif high - low < 0.15:
+        low, high = 0.018, 0.166
+    h = min(high - low, span * 0.55 / ratio)
+    side = 1 if SLOTS[model][panel][0] < 0 else -1
+    return span * 0.36, (low + high) / 2, side / (h * ratio), -1 / h
+
+
+def transfer(c, slot, obj):
+    if photo := c.get("stickers", {}).pop(slot, None):
+        obj["sticker"] = photo
+
+
+def preview(w, slot, target):
+    if not target or target[0] != "car":
+        return None, "Kaputa veya kapıya yaklaş"
+    _, key, panel = target
+    c = w["cars"][key]
+    if abs(c["speed"]) > 0.55 or c["flip"]:
+        return None, "Önce aracı durdur ve düzelt"
+    photos = c.get("stickers", {}).copy()
+    design = c.get("decal")
+    if slot in PHOTOS:
+        if panel not in c["parts"] or part(panel) not in ("hood", "door"):
+            return None, "Kaputun veya kapının ortasına bak"
+        if photos.get(panel) == slot:
+            return None, "Burada aynı çıkartma var"
+        photos[panel] = slot
+        message = "Kaputa yapıştırıldı" if panel == "hood" else "Kapıya yapıştırıldı"
+    elif slot == "cleaner" and panel in photos:
+        del photos[panel]
+        message = "Çıkartma söküldü"
+    else:
+        if not any(s.startswith("door") for s in c["parts"]):
+            return None, "Önce kapı tak"
+        if slot == "cleaner" and (panel == "hood" or not DECALS.get(design)):
+            return None, "Sökülecek çıkartmaya bak"
+        if slot != "cleaner" and all(s in photos for s in c["parts"] if s.startswith("door")):
+            return None, "Önce bir kapıdaki fotoğrafı sök"
+        if design == slot:
+            return None, "Bu desen zaten takılı"
+        design = slot
+        message = "Kapı çıkartmaları yenilendi" if DECALS[slot] else "Çıkartmalar söküldü"
+    return dict(c, stickers=photos, decal=design), message
 
 
 def equipment(g, k):
@@ -34,6 +98,9 @@ def equipment(g, k):
                     for j in range(3):
                         if (i + j) % 2 == 0:
                             g.box((i - 2.5) * 0.05, (j - 1) * 0.05, 0.011 * sign, 0.05, 0.05, 0.002, BLACK)
+            elif k in PHOTOS:
+                g.box(0, 0, 0.011 * sign, 0.30, 0.18, 0.002, 0x246564)
+                g.lettering(k.upper(), 0, 0, 0.013 * sign, 0.009, IVORY, sign > 0)
             else:
                 g.lettering("X" if k == "cleaner" else "V", 0, 0, 0.012 * sign, 0.019, 0xCF401C, sign > 0)
 
@@ -46,22 +113,22 @@ def finish(c, door=False):
 
 def apply(w, p, o, target):
     if not target or target[0] != "car":
-        return "Arac?n g?vdesine yakla? ve ni?an al"
+        return "Aracın gövdesine yaklaş ve nişan al"
     c = w["cars"][target[1]]
     if abs(c["speed"]) > 0.55:
-        return "?nce arac? durdur"
+        return "Önce aracı durdur"
     slot = o["slot"]
     if slot in SPRAYS:
         c["paint"] = slot
         for key in ["body", *c["parts"]]:
             if key == "body" or key.startswith(("hood", "door", "trunk", "rear")):
                 c["rust"][key] = 0.0
-        message = "Ara? boyand?"
+        message = "Araç boyandı"
     else:
-        if not any(s.startswith("door") for s in c["parts"]):
-            return "?nce kap? tak"
-        c["decal"] = slot
-        message = "Kap? ??kartmalar? yenilendi" if DECALS[slot] else "??kartmalar s?k?ld?"
+        result, message = preview(w, slot, target)
+        if result is None:
+            return message
+        c.update(stickers=result["stickers"], decal=result["decal"])
     del w["items"][p["hold"]]
-    p["hold"] = ""
+    p.update(hold="", snap=False)
     return message

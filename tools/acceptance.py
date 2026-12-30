@@ -1,13 +1,15 @@
 """Real hidden window, deterministic keyboard injection, isolated save files."""
 
+import math
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pyray as r
 
-from game import network, storage
-from game.layout import stop
+from game import network, sim, storage, survival
+from game.interaction import attached, seat_eye
+from game.layout import ROOF, stop
 from game.physics import vehicle
 from main import Game
 
@@ -40,7 +42,10 @@ def run():
         assert g.mode == "game", g.mode
         before = set(g.w["cars"])
         press(r.KEY_K)
-        assert g.mode == "game" and set(g.w["cars"]) == before
+        assert g.mode == "tester" and set(g.w["cars"]) == before
+        press(r.KEY_K)
+        assert g.mode == "game"
+        advance(3)
         press(r.KEY_TAB)
         assert g.map_open and not g.guide
         press(r.KEY_TAB)
@@ -48,6 +53,9 @@ def run():
         assert not g.map_open and g.guide
         press(r.KEY_P)
         press(r.KEY_E)
+        assert not g.w["targets"] and not g.w["doors"]["room0"]
+        with patch.object(r, "is_mouse_button_pressed", lambda button: button == 0):
+            press()
         advance(40)
         for _ in range(90):
             press(held=[r.KEY_W])
@@ -161,7 +169,9 @@ def run():
             assert g.mode == "game" and network.dist(guest, g.w["people"]["0"]) < 4
             before = set(g.w["cars"])
             press(r.KEY_K)
-            assert g.mode == "game" and set(g.w["cars"]) == before
+            assert g.mode == "tester"
+            press(r.KEY_ENTER)
+            assert g.mode == "game" and len(g.w["cars"]) == len(before) + 1
             key = "qa-sport"
             car = g.w["cars"][key] = vehicle("sport", 0, 0, -49, True)
             g.w["people"]["0"].update(car=key, seat="seat_0")
@@ -180,6 +190,46 @@ def run():
                         break
                 assert car.get("handbrake") is bool(down)
                 assert remote.get("handbrake") is bool(down)
+            car["parts"].append(ROOF)
+            guest.update(car="", seat="", x=2, y=0, z=-49)
+            gun = guest["hold"] = sim.item(g.w, "rifle", "sedan", (2, 1, -49))
+            client.poll([0, 0, [], [["enter", 0]]])
+            for _ in range(40):
+                press()
+                client.poll([0, 0, [], []])
+                if client.state["people"][client.pid]["seat"] == ROOF:
+                    break
+            assert guest["seat"] == ROOF and client.state["people"][client.pid]["seat"] == ROOF
+            car.update(speed=8, gear=1, running=True)
+            x, y, z = seat_eye(car, ROOF)
+            g.w["zombies"]["qa"] = survival.zombie(g.w, x, z-18, False)
+            pitch = math.atan2(1.39-y, 18)
+            client.poll([0, pitch, [], [["shoot", 0]]])
+            for _ in range(48):
+                press()
+                client.poll([0, pitch, [], []])
+                if client.state["items"][gun]["ammo"] == 11:
+                    break
+            assert "qa" not in g.w["zombies"] and car["speed"] > 0
+            assert client.state["items"][gun]["ammo"] == 11
+            print("LAN moving roof shot OK")
+            driver = g.w["people"]["0"]
+            fixture = g.w["cars"]["qa-fluid"] = vehicle("sedan", 0, 0, -90, True)
+            x, y, z = attached(fixture, "fuel")
+            driver.update(car="", seat="", x=x+1.5, y=0, z=z, height=1.65)
+            driver["hold"] = sim.item(g.w, "fuel", "sedan", (x+1, 1, z))
+            g.yaw, g.look = -math.pi/2, math.atan2(y-1.65, 1.5)
+            with patch.object(r, "get_mouse_wheel_move", return_value=1):
+                press(held=[r.KEY_LEFT_SHIFT])
+            assert driver["dose"] == 1
+            press(r.KEY_R, (r.KEY_R,))
+            for _ in range(8):
+                press(held=(r.KEY_R,))
+            partial = fixture["fuel"]
+            assert 19 < partial < 20 and driver.get("pour")
+            advance(4)
+            assert not driver.get("pour") and fixture["fuel"] == partial
+            print("Held fill and release OK")
         finally:
             client.close()
         print("Window QA passed at", r.get_screen_width(), r.get_screen_height())
