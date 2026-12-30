@@ -24,6 +24,7 @@ ACTIONS = {
     "power",
     "wrench",
     "trade",
+    "gift",
     "shoot",
     "respawn",
     "ramp",
@@ -86,7 +87,7 @@ def control(w, i, cmd):
     p["look"] = max(-1.5, min(1.5, number(pitch)))
     for k, v in events:
         if k in ACTIONS:
-            action(w, p, k, number(v) if k == "trade" else max(-1, min(1, number(v))))
+            action(w, p, k, number(v) if k in ("trade", "gift") else max(-1, min(1, number(v))))
     return KEYS.intersection(keys)
 
 
@@ -162,6 +163,7 @@ def snapshot(w, p):
         local["tornado"] = {k: t[k] for k in ("x", "z", "vx", "vz", "born", "side", "strength")}
     local["zombies"] = {i: o for i, o in w.get("zombies", {}).items() if dist(o, p) < 115}
     local["cash_drops"] = {i: o for i, o in w.get("cash_drops", {}).items() if dist(o, p) < 65}
+    local["sticker_claimed"] = w.get("sticker_claimed", False)
     local["bodies"] = {
         i: {
             **{k: b[k] for k in ("x", "y", "z", "a", "born")},

@@ -10,7 +10,7 @@ from .mesh import BLACK, GOLD, IRON, IVORY, SILVER
 PRICES = {"switch": 40, "spot": 60, "jet": 290, "rocket": 120, "pistol": 100, "smg": 220, "rifle": 250}
 PRICES.update({name: 60 for name in customs.PHOTOS})
 PRICES.update(race=45, bolt=45, cleaner=15)
-START = 800
+START = 0
 DEVICES = {"jet", "spot", "rocket", *survival.GUNS}
 
 
@@ -28,16 +28,26 @@ def counter(w, p):
 
 
 def resale(o):
+    if o.get("gift"):
+        return 0
     return PRICES.get(o["slot"], 60) // 2
 
 
-def trade(w, p, index):
+def price(w, slot):
+    if slot in customs.STICKERS and slot != "cleaner" and not w.get("sticker_claimed"):
+        return 0
+    return PRICES[slot]
+
+
+def trade(w, p, index, gift_only=False):
     from .sim import held_position, item
 
     if not counter(w, p) or p.get("wrench") or p.get("pour"):
         return "Tezgâha yaklaş ve anahtarı kaldır"
     p.setdefault("cash", START)
-    if index == -1 and p["hold"]:
+    if not gift_only and index == -1 and p["hold"]:
+        if w["items"][p["hold"]].get("gift"):
+            return "Ücretsiz çıkartma satılamaz"
         o = w["items"].pop(p["hold"])
         p["hold"] = ""
         p["cash"] += resale(o)
@@ -47,11 +57,19 @@ def trade(w, p, index):
     if p["hold"]:
         return "Önce elini boşalt"
     slot = tuple(PRICES)[index]
-    if p["cash"] < PRICES[slot]:
+    cost = price(w, slot)
+    # A second client may still see a free price until the next snapshot.
+    if gift_only and cost:
+        return "Ücretsiz seçim kullanıldı • Parandan kesilmedi"
+    if p["cash"] < cost:
         return "Yetersiz bakiye"
     p["hold"] = item(w, slot, "sedan", held_position(p))
     p.update(twist=0.0, tilt=0.0)
-    p["cash"] -= PRICES[slot]
+    if cost == 0:
+        w["sticker_claimed"] = True
+        w["items"][p["hold"]]["gift"] = True
+        return NAMES[slot] + " • Dünyanın ilk çıkartması ücretsiz"
+    p["cash"] -= cost
     return NAMES[slot] + " alındı"
 
 

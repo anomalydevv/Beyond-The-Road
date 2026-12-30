@@ -73,6 +73,7 @@ class Workshop(unittest.TestCase):
         p.update(x=x, y=y, z=z + 5.85, a=math.pi)
         self.walk("gas", 50)
         self.assertTrue(devices.counter(w, p))
+        p["cash"] = 800  # Fund the paid jet purchase explicitly.
         network.control(w, "0", [0, 0, [], [["trade", 2]]])
         self.assertEqual(w["items"][p["hold"]]["slot"], "jet")
         self.assertEqual(p["cash"], 510)

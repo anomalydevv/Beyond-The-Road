@@ -36,7 +36,7 @@ class StickerTests(unittest.TestCase):
         p.update(x=GARAGE_VENDOR[0], z=GARAGE_VENDOR[1] + 2.1)
         self.assertTrue(devices.counter(self.w, p))
         self.assertFalse(sim.blocked(self.w, p["x"], p["z"]))
-        cost = devices.PRICES[name]
+        cost = devices.price(self.w, name)
         before = p["cash"]
         cmd = [0, 0, [], [["trade", tuple(devices.PRICES).index(name)]]]
         network.control(self.w, "0", cmd)
@@ -49,7 +49,7 @@ class StickerTests(unittest.TestCase):
         self.assertTrue(set(customs.STICKERS) <= devices.PRICES.keys())
         for j, model in enumerate(MODELS):
             c = w["cars"]["0"] = physics.vehicle(model, 0, 0, -75, True)
-            p["cash"] = devices.START
+            p["cash"] = 250
             for i, panel in enumerate(("hood", "door_0", "door_1")):
                 name = customs.PHOTOS[(j + i) % len(customs.PHOTOS)]
                 self.buy(name)
@@ -99,21 +99,53 @@ class StickerTests(unittest.TestCase):
 
     def test_cash_on_ground_and_one_collector_after_reload(self):
         w, p = self.w, self.p
-        for key, champion in (("a", False), ("b", True)):
+        for key, champion in (("a", False), ("b", True), ("c", False)):
             w["zombies"][key] = survival.zombie(w, 0, -63, champion)
+            w["zombies"][key]["runner"] = key == "c"
             ragdoll.fall(w, key, 0, 1)
-        self.assertEqual(len(w["cash_drops"]), 2)
+        self.assertEqual(sorted(d["value"] for d in w["cash_drops"].values()), [5, 10, 20])
         storage.save(w, 1)
         t = storage.load(1)
         storage.restore(t, "0", sim.player("Ada"))
         storage.restore(t, "3", sim.player("Deniz"))
         for q in t["people"].values():
             q.update(x=0, z=-63)
-        self.assertEqual(len(network.snapshot(t, t["people"]["3"])["cash_drops"]), 2)
+        self.assertEqual(len(network.snapshot(t, t["people"]["3"])["cash_drops"]), 3)
         survival.collect_cash(t)
         survival.collect_cash(t)
         self.assertFalse(t["cash_drops"])
-        self.assertEqual(sum(q["cash"] for q in t["people"].values()), 2 * devices.START + 150)
+        self.assertEqual(sum(q["cash"] for q in t["people"].values()), 35)
+
+    def test_single_sticker_gift_shared_by_entire_world_across_saves(self):
+        w, p = self.w, self.p
+        q = w["people"]["1"] = sim.player("Efe")
+        for shopper in (p, q):
+            self.assertEqual(shopper["cash"], 0)
+            shopper.update(x=GARAGE_VENDOR[0], z=GARAGE_VENDOR[1] + 2)
+        for slot in ("cleaner", "switch"):
+            sim.action(w, q, "trade", tuple(devices.PRICES).index(slot))
+            self.assertFalse(w["sticker_claimed"])
+        p["cash"] = 70
+        for pid in ("1", "0"):
+            network.control(w, pid, [0, 0, [], [["gift", tuple(devices.PRICES).index("ibo")]]])
+        self.assertTrue(q["hold"])
+        self.assertFalse(p["hold"])
+        self.assertEqual(p["cash"], 70)
+        self.assertTrue(network.snapshot(w, p)["sticker_claimed"])
+        sim.action(w, q, "trade", -1)
+        self.assertTrue(q["hold"])
+        self.assertEqual(q["cash"], 0)
+        storage.save(w, 2)
+        t = storage.load(2)
+        storage.restore(t, "0", sim.player("Ada"))
+        storage.restore(t, "2", sim.player("Efe"))
+        storage.restore(t, "3", sim.player("Yeni"))
+        for slot in customs.STICKERS:
+            self.assertEqual(devices.price(t, slot), devices.PRICES[slot])
+        self.assertTrue(t["items"][t["people"]["2"]["hold"]]["gift"])
+        sim.action(t, t["people"]["0"], "trade", tuple(devices.PRICES).index("ibo"))
+        self.assertEqual(t["people"]["0"]["cash"], 10)
+        self.assertEqual(devices.price(sim.new_world(123), "mahmut"), 0)
 
     def test_save_full_guest_and_disconnected_guest(self):
         w, p = self.w, self.p
@@ -193,7 +225,8 @@ class StickerTests(unittest.TestCase):
                     else:
                         self.fail("Folder join or trade timed out")
                     guest = client.state["people"][client.pid]
-                    self.assertEqual(guest["cash"], devices.START - devices.PRICES["mahmut"])
+                    self.assertEqual(guest["cash"], 0)
+                    self.assertTrue(client.state["sticker_claimed"])
                     self.assertEqual(client.state["items"][guest["hold"]]["slot"], "mahmut")
                 finally:
                     client.close()

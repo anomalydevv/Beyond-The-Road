@@ -116,6 +116,7 @@ def new_world(seed, limit=1, m="truck"):
         "roster": {},
         "guests": {},
         "cash_drops": {},
+        "sticker_claimed": False,
         "tick": 0,
     }
     for slot, loc in spawn_points(m, seed):
@@ -540,8 +541,8 @@ def action(w, p, act, value=0):
         if act == "respawn":
             revive(w, p, value)
         return
-    if act == "trade":
-        return tell(p, devices.trade(w, p, value))
+    if act in ("trade", "gift"):
+        return tell(p, devices.trade(w, p, value, gift_only=act == "gift"))
     if act == "wrench" and not p["car"]:
         if p["hold"]:
             return tell(p, "Anahtar için önce elini boşalt")

@@ -375,6 +375,7 @@ class Game:
         elif self.mode == "game" and self.wait <= 0 and r.is_key_pressed(self.cfg["keys"]["use"]):
             shopper = self.w["people"][self.pid]
             if devices.counter(self.w, shopper) and not shopper.get("wrench") and not shopper.get("pour"):
+                self.expiry = 0
                 self.go("shop")
         active = self.mode == "game"
         if not active and not (self.host or self.client):
@@ -382,7 +383,7 @@ class Game:
         me = self.w["people"][self.pid]
         cmd = self.command(me, active)
         if self.purchase is not None:
-            cmd[3].append(["trade", self.purchase])
+            cmd[3].append(self.purchase)
             self.purchase = None
         if self.client:
             self.client.poll(cmd)
@@ -732,21 +733,26 @@ class Game:
         u.navigation(len(devices.PRICES) + 1 + bool(p["hold"]))
         u.text("Ekipman", 80, 177, 23, AMBER, 1)
         u.text("Çıkartmalar", 662, 177, 23, AMBER, 1)
+        if not self.w.get("sticker_claimed"):
+            u.text("Dünya başına tek ücretsiz seçim", 1190, 179, 19, AMBER, 1, 1, maxw=342)
         first = len(devices.PRICES) - len(customs.STICKERS)
-        for i, (slot, cost) in enumerate(devices.PRICES.items()):
+        for i, slot in enumerate(devices.PRICES):
+            cost = devices.price(self.w, slot)
             sticker = i >= first
             x, y = (662, 210 + 48 * (i - first)) if sticker else (80, 210 + 48 * i)
             thumb = self.scene.photos.get(slot)
-            if u.button(NAMES[slot], x, y, 530, 45, f"{cost} TL", thumbnail=thumb,
+            if u.button(NAMES[slot], x, y, 530, 45, f"{cost} TL" if cost else "Ücretsiz", thumbnail=thumb,
                         active=not p["hold"] and p.get("cash", devices.START) >= cost):
-                self.purchase = i
+                self.purchase = ["trade" if cost else "gift", i]
                 self.go("game")
                 return
         o = self.w["items"].get(p["hold"])
-        if o:
+        if o and o.get("gift"):
+            u.button("Ücretsiz çıkartma", 80, 568, 530, 50, "Satılamaz", active=False)
+        elif o:
             label = NAMES[o["slot"].split("_")[0]] + " sat"
             if u.button(label, 80, 568, 530, 50, f"+{devices.resale(o)} TL"):
-                self.purchase = -1
+                self.purchase = ["trade", -1]
                 self.go("game")
                 return
         else:

@@ -142,15 +142,20 @@ def run():
                     break
             assert client.state and len(client.state["people"]) == 2
             guest = g.w["people"][client.pid]
+            assert guest["cash"] == 0
             x, y, z, _ = stop(1, g.w["seed"])
             guest.update(x=x, z=z + 8.1, y=y)
+            for key in ("guard-a", "guard-b"):
+                g.w["cash_drops"][key] = dict(x=x, y=y, z=z + 8.1, value=20)
+            advance(2)
+            assert guest["cash"] == 40
             client.poll([0, 0, [], [["trade", 0]]])
             for _ in range(24):
                 press()
                 client.poll([0, 0, [], []])
                 if client.state["people"][client.pid]["hold"]:
                     break
-            assert client.state["people"][client.pid]["cash"] == 760
+            assert client.state["people"][client.pid]["cash"] == 0
             assert client.state["items"][guest["hold"]]["slot"] == "switch"
             client.poll([0, 0, [], [["trade", -1]]])
             for _ in range(24):
@@ -158,7 +163,7 @@ def run():
                 client.poll([0, 0, [], []])
                 if not guest["hold"]:
                     break
-            assert guest["cash"] == 780
+            assert guest["cash"] == 20
             guest.update(x=0.0, z=-43.0, y=0.0)
             press(r.KEY_M)
             assert g.mode == "teleport"

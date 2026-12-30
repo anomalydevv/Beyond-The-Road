@@ -65,6 +65,7 @@ def load(slot, backup=False):
     w.setdefault("moving", {})
     w.setdefault("zombies", {})
     w.setdefault("cash_drops", {})
+    w.setdefault("sticker_claimed", False)
     w.setdefault("guests", {})
     for c in w["cars"].values():
         c.pop("wheel_spin", None)
