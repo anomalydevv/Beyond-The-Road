@@ -735,7 +735,7 @@ class Game:
         first = len(devices.PRICES) - len(customs.STICKERS)
         for i, (slot, cost) in enumerate(devices.PRICES.items()):
             sticker = i >= first
-            x, y = (662, 212 + 49 * (i - first)) if sticker else (80, 212 + 49 * i)
+            x, y = (662, 210 + 48 * (i - first)) if sticker else (80, 210 + 48 * i)
             thumb = self.scene.photos.get(slot)
             if u.button(NAMES[slot], x, y, 530, 45, f"{cost} TL", thumbnail=thumb,
                         active=not p["hold"] and p.get("cash", devices.START) >= cost):

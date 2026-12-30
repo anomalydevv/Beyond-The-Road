@@ -45,6 +45,7 @@ class StickerTests(unittest.TestCase):
 
     def test_shop_photos_preview_every_model_and_panel(self):
         w, p = self.w, self.p
+        self.assertEqual({f.stem for f in Path("assets").glob("*.png")}, set(customs.PHOTOS))
         self.assertTrue(set(customs.STICKERS) <= devices.PRICES.keys())
         for j, model in enumerate(MODELS):
             c = w["cars"]["0"] = physics.vehicle(model, 0, 0, -75, True)

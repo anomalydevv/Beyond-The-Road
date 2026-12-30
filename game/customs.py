@@ -12,7 +12,7 @@ SPRAYS = {
     "whitecan": 0xECE7D7,
 }
 DECALS = {"race": 1, "bolt": 2, "cleaner": 0}
-PHOTOS = ("mahmut", "ismail", "baran", "spor", "ekip", "ibo2")
+PHOTOS = ("mahmut", "ismail", "baran", "spor", "ekip", "ibo", "ibo2")
 STICKERS = (*PHOTOS, *DECALS)
 
 

@@ -4,12 +4,14 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 
 ## Taşınabilir Windows paketi
 
-**Dustbound-0.6.0-Okul-Windows.zip** arşivini tamamen çıkarıp **Baslat.cmd** dosyasını aç. 64 bit Windows 10/11, OpenGL 3.3 ve kullanıcı klasörüne yazma izni gerekir. Python ve oyun kitaplıkları `runtime` içinde gelir. Oyun çevrimdışı çalışır. Yeni sürümleri almak için internet gerekir. Düşük donanımda 960 × 540 ve düşük grafik düzeyini seç.
+[**Dustbound-0.6.0-Okul-Windows.zip**](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.6.0/Dustbound-0.6.0-Okul-Windows.zip) arşivini tamamen çıkarıp **Baslat.cmd** dosyasını aç. 64 bit Windows 10/11, OpenGL 3.3 ve kullanıcı klasörüne yazma izni gerekir. Python ve oyun kitaplıkları `runtime` içinde gelir. Oyun çevrimdışı çalışır. Yeni sürümleri almak için internet gerekir. Düşük donanımda 960 × 540 ve düşük grafik düzeyini seç.
+
+[Deneme görüntülerini indir](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.6.0/Dustbound-0.6.0-Galeri.zip). Bu arşiv isteğe bağlıdır. Çıkartmalar oyun paketinde bulunur.
 
 **Yerel ağ** ekranında herkes farklı bir ad ve aynı oyun paketini kullansın. **Bağlantı** düğmesiyle doğrudan IP, ortak klasör veya oda listesi seçilir. Odayı açan kişi kapasiteyi seçip **Yeni oda aç** der. Okulda mevcut bir yazılabilir paylaşım varsa aşağıdaki ortak klasör adımlarını izleyin.
 
 - **M** yalnızca oda sahibinde çalışır. Önce taşınacak oyuncuyu, sonra hedefi seç. Hedef olarak kendini veya başka birini seçebilirsin. Eldeki eşya geride kalır. Araç taşınmaz.
-- Garajdan çıkınca sağdaki **MARKET** tezgâhına git. **E** ile aç, elin boşken fotoğrafı seç. Mahmut, İsmail, Baran, Spor, Ekip ve İbo 2 çıkartmaları 60 TL. Damalı bayrak ve şimşek 45 TL, sökücü 15 TL.
+- Garajdan çıkınca sağdaki **MARKET** tezgâhına git. **E** ile aç, elin boşken fotoğrafı seç. Mahmut, İsmail, Baran, Spor, Ekip, İbo ve İbo 2 çıkartmaları 60 TL. Damalı bayrak ve şimşek 45 TL, sökücü 15 TL.
 - Durmuş bir arabanın takılı kaputuna veya kapısının ortasına bak. Önizleme sadece sana görünür. **E** ile uygula veya **G** ile bırak. Her panel ayrı fotoğraf tutar. Yeni fotoğraf o paneldekini değiştirir. Fotoğraf sökülen parçayla taşınır. Damalı bayrak ve şimşek fotoğraf bulunmayan kapılarda görünür. Sprey gövdeyi boyar.
 - **K → Mahmut • Poyraz V12** tek oyuncuda veya oda sahibi için hazır mavi arabayı oluşturur. Normal alışveriş her oyuncuya açık.
 - Eşya taşırken aynı yöne hızla dön. Güç göstergesi sarıya döndüğünde **G** ile bırak. Eşya dönüş yönüne doğru savrulur. Durduğunda güç azalır. **Shift + G** düz fırlatmayı sürdürür.

@@ -34,6 +34,7 @@ NAMES = {
     "baran": "Baran",
     "spor": "Spor",
     "ekip": "Ekip",
+    "ibo": "İbo",
     "ibo2": "İbo 2",
     "food": "Konserve",
     "medkit": "Sağlık kiti",
