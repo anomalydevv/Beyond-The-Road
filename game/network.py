@@ -14,7 +14,7 @@ from .sim import action, dist, player, remove_player, teleport
 from .storage import restore
 
 PORT = 41738
-PROTOCOL = 8
+PROTOCOL = 9
 HELLO = f"DUSTBOUND/LAN/{PROTOCOL}".encode()
 KEYS = {"gas", "brake", "left", "right", "hand", "run", "duck", "auto", "polish", "boost", "fire", "flow"}
 ACTIONS = {
@@ -39,6 +39,7 @@ ACTIONS = {
     "remove",
     "ignition",
     "lights",
+    "dome",
     "park",
     "jump",
     "drop",
@@ -65,6 +66,13 @@ def name(s):
     if not isinstance(s, str) or not s.strip() or not s.isprintable():
         raise ValueError("Ad geçersiz")
     return s.strip()[:18]
+
+
+def player_name(value):
+    if (not isinstance(value, str) or not value.isprintable() or not value.strip()
+            or len(value.strip()) > 18):
+        raise ValueError("1–18 karakterlik bir oyuncu adı yaz")
+    return value.strip()
 
 
 def number(x):
@@ -181,6 +189,7 @@ def snapshot(w, p):
 class Host:
     def __init__(self, w, title, code, port=PORT, *, folder=None, announce=True):
         self.w = w
+        w["people"]["0"]["name"] = player_name(w["people"]["0"]["name"])
         self.title = name(title)
         self.addresses = addresses() if folder is None else []
         self.code = code
@@ -212,8 +221,11 @@ class Host:
         w = self.w
         if len(w["people"]) >= w["limit"]:
             return "Oturum dolu"
-        nick = name(m["name"])
-        if any(o["name"] == nick for o in w["people"].values()):
+        try:
+            nick = player_name(m.get("name"))
+        except ValueError as exc:
+            return str(exc)
+        if any(o["name"].casefold() == nick.casefold() for o in w["people"].values()):
             return "Bu ad kullanılıyor"
         q.pid = next(str(j) for j in range(1, 9) if str(j) not in w["people"])
         restore(w, q.pid, player(nick, int(q.pid)))
@@ -304,7 +316,7 @@ class Client:
     def __init__(self, ip, nick, code, port=PORT, *, folder=None, title=""):
         if folder is None and not lan(ip):
             raise ValueError("Yerel IPv4 adresi gir")
-        self.nick = name(nick)
+        self.nick = player_name(nick)
         self.code = code
         self.room = Room(folder, name(title), False) if folder is not None else None
         if self.room:

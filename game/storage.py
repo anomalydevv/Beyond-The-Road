@@ -67,11 +67,15 @@ def load(slot, backup=False):
     w.setdefault("cash_drops", {})
     w.setdefault("sticker_claimed", False)
     w.setdefault("guests", {})
+    w.setdefault("roster", {})
+    w.setdefault("camps", {})
+    w.setdefault("people", {})
     for c in w["cars"].values():
         c.pop("wheel_spin", None)
         c.setdefault("hinges", {})
         c.setdefault("rust", {})
         c.setdefault("trailer", "")
+        c.setdefault("dome", False)
         c.setdefault("cylinders", FACTORY[c["model"]])
     return w
 

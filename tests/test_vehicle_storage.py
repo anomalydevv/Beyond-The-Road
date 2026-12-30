@@ -112,12 +112,13 @@ class VehicleStorage(unittest.TestCase):
             if name == "hand":
                 self.assertLess(math.dist(pos, (0, 1.1, 0)), 1.1)
 
-    def test_local_menu_grants_only_to_owner(self):
+    def test_local_menu_grants_only_in_solo_play(self):
         self.setup_car("truck")
         w, p = self.w, self.p
         guest = w["people"]["1"] = sim.player("Guest")
         sim.test_supply(w, guest, "sedan")
         self.assertEqual(len(w["cars"]), 1)
+        del w["people"]["1"]
         sim.test_supply(w, p, "sedan")
         car = list(w["cars"].values())[-1]
         self.assertEqual(car["model"], "sedan")

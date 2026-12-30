@@ -344,6 +344,8 @@ class Scene:
         front = cabin(m)[0]
         waist = PROFILE[m][2]
         if range_to_car < 32:
+            self.draw(vehicles.dome_lamp, (bool(c.get("dome")),), *vehicles.dome_position(m),
+                      parent=parent, cast=False)
             if not hide_mirror:
                 self.draw(vehicles.centre_mirror, (m,), *vehicles.mirror_position(m)[:3], parent=parent)
             pivot, angle, _ = brake_lever(c)
@@ -941,7 +943,19 @@ class Scene:
             )
             pitches[j] = c["pitch"]
         self.uniform("pitches", *pitches)
-        self.uniform("sunFog", len(sources), horizon, self.origin, 0)
+        cabins = sorted((c for c in w["cars"].values() if c.get("dome") and dist(c, me) < 32),
+                        key=lambda c: dist(c, me))[:4]
+        for j, car in enumerate(cabins):
+            model = car["model"]
+            _, lamp_y, longitudinal = vehicles.dome_position(model)
+            roll = car["roll"] + car["flip"] + rocking(car)
+            base = car["y"] + (cabin(model)[2] + 0.054) * 0.5 * (1 - cos(car["flip"]))
+            frame = matrix(car["x"], base, car["z"] - self.origin, car["a"], car["pitch"], roll)
+            pos = r.vector3_transform((0, lamp_y, longitudinal), frame)
+            self.uniform(f"domePos[{j}]", pos.x, pos.y, pos.z, MODELS[model][1] * 0.5)
+            self.uniform(f"domeRight[{j}]", frame.m0, frame.m1, frame.m2, lamp_y - 0.32)
+            self.uniform(f"domeBack[{j}]", frame.m8, frame.m9, frame.m10, longitudinal - cabin(model)[0])
+        self.uniform("sunFog", len(sources), horizon, self.origin, len(cabins))
         self.skins = {}
         self.opaque, self.panes, self.casters, self.decals = [], [], [], []
         driven = w["cars"].get(me["car"])

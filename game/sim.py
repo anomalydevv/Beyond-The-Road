@@ -129,7 +129,7 @@ def new_world(seed, limit=1, m="truck"):
 
 def test_supply(w, p, choice):
     """Local menu only. Never accept spawn requests from a network client."""
-    if p is not w["people"].get("0") or p.get("dead"):
+    if w["limit"] != 1 or len(w["people"]) != 1 or p is not w["people"].get("0") or p.get("dead"):
         return "Test menüsü kullanılamıyor"
     if choice == "tornado":
         return disasters.start(w, p, manual=True)
@@ -543,6 +543,12 @@ def action(w, p, act, value=0):
         return
     if act in ("trade", "gift"):
         return tell(p, devices.trade(w, p, value, gift_only=act == "gift"))
+    if act == "dome":
+        if not p["car"] or p["seat"] == ROOF:
+            return tell(p, "Kabin lambası için içeride otur")
+        c = w["cars"][p["car"]]
+        c["dome"] = not c.get("dome", False)
+        return tell(p, "Kabin lambası açık" if c["dome"] else "Kabin lambası kapalı")
     if act == "wrench" and not p["car"]:
         if p["hold"]:
             return tell(p, "Anahtar için önce elini boşalt")

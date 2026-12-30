@@ -76,7 +76,7 @@ class Expedition(unittest.TestCase):
                 p = w["people"]["0"] = sim.player("Ece")
                 p.update(x=2.4, z=-72)
                 face(p, attached(c, ROOF))
-                sim.test_supply(w, p, "seat_0")
+                p["hold"] = sim.item(w, "seat_0", model, sim.held_position(p))
                 sim.action(w, p, "use")
                 self.assertIn(ROOF, c["parts"])
                 q = w["people"]["1"] = dict(sim.player("Efe"), x=p["x"], z=p["z"], a=p["a"], look=p["look"])
@@ -84,7 +84,7 @@ class Expedition(unittest.TestCase):
                 self.assertEqual(q["seat"], ROOF)
                 sim.action(w, p, "remove")
                 self.assertIn(ROOF, c["parts"])
-                sim.test_supply(w, p, "rifle")
+                p["hold"] = sim.item(w, "rifle", model, sim.held_position(p))
                 gun = p["hold"]
                 face(p, seat_eye(c, ROOF))
                 sim.action(w, p, "use")
@@ -148,7 +148,7 @@ class Expedition(unittest.TestCase):
     def test_storm_clock_shelter_and_persistence(self):
         w, p, c = self.w, self.p, self.c
         c["parts"].append(ROOF)
-        sim.test_supply(w, p, "rifle")
+        p["hold"] = sim.item(w, "rifle", c["model"], sim.held_position(p))
         sim.action(w, p, "enter")
         w["tick"] = int((weather.front(44, 0)[0] + 55) * 60)
         self.run_ticks(31)

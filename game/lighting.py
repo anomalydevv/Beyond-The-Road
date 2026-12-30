@@ -181,6 +181,7 @@ in vec2 panelUV;
 out vec4 finalColor;
 uniform vec4 eyeDay, sunFog, sunDir, carPose, carSize, lamps;
 uniform vec4 beams[4], pairs[4], pitches;
+uniform vec4 domePos[4], domeRight[4], domeBack[4];
 uniform vec4 centre, keyLight, stopLight, firepit, hazard;
 uniform sampler2D texture0, rearView, stickerMap;
 uniform vec4 stickerUV;
@@ -517,6 +518,23 @@ void main(){
             spec+=stripReflection*(.28+.53*abs(n.y))*(1.-smoothstep(12.,19.,length(hit*.92)));
         }
         light=mix(light,hall,indoor);
+    }
+    if(sunFog.w>.5 && d<36.){
+        for(int i=0;i<int(sunFog.w);++i){
+            vec3 L=domePos[i].xyz-pos;
+            float r2=dot(L,L);
+            if(r2>7.) continue;
+            vec3 side=domeRight[i].xyz, back=domeBack[i].xyz;
+            float depth=dot(L,cross(back,side));
+            float width=domePos[i].w;
+            // Clip the warm pool at the roof, sills, doors and windscreen.
+            float mask=smoothstep(-.02,.09,depth)*(1.-smoothstep(width-.22,width,abs(dot(L,side))));
+            mask*=1.-smoothstep(domeRight[i].w-.08,domeRight[i].w+.1,depth);
+            mask*=1.-smoothstep(domeBack[i].w-.06,domeBack[i].w+.12,dot(L,back));
+            float diffuse=.34+.66*max(0.,dot(n,L)*inversesqrt(.001+r2));
+            light+=vec3(1.,.775,.48)*mask*diffuse*(1.-smoothstep(2.,7.,r2))
+                   *min(3.5,1.8*domeRight[i].w)/(1.+1.2*r2);
+        }
     }
     if(firepit.w>0.){
         vec3 L=firepit.xyz-pos;

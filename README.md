@@ -1,10 +1,10 @@
-# Dustbound 0.6.0 · Çöl Yolculuğu
+# Dustbound 0.6.1 · Çöl Yolculuğu
 
 Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur ve çöl yoluna çık. Tek başına ya da aynı yerel ağda toplam 2–8 kişi oynayabilirsin.
 
 ## Taşınabilir Windows paketi
 
-[**Dustbound-0.6.0-Okul-Windows.zip**](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.6.0/Dustbound-0.6.0-Okul-Windows.zip) arşivini tamamen çıkarıp **Baslat.cmd** dosyasını aç. 64 bit Windows 10/11, OpenGL 3.3 ve kullanıcı klasörüne yazma izni gerekir. Python ve oyun kitaplıkları `runtime` içinde gelir. Oyun çevrimdışı çalışır. Yeni sürümleri almak için internet gerekir. Düşük donanımda 960 × 540 ve düşük grafik düzeyini seç.
+[**Dustbound-0.6.1-Okul-Windows.zip**](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.6.1/Dustbound-0.6.1-Okul-Windows.zip) arşivini tamamen çıkarıp **Baslat.cmd** dosyasını aç. 64 bit Windows 10/11, OpenGL 3.3 ve kullanıcı klasörüne yazma izni gerekir. Python ve oyun kitaplıkları `runtime` içinde gelir. Oyun çevrimdışı çalışır. Yeni sürümleri almak için internet gerekir. Düşük donanımda 960 × 540 ve düşük grafik düzeyini seç.
 
 [Deneme görüntülerini indir](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.6.0/Dustbound-0.6.0-Galeri.zip). Bu arşiv isteğe bağlıdır. Çıkartmalar oyun paketinde bulunur.
 
@@ -13,7 +13,7 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 - **M** yalnızca oda sahibinde çalışır. Önce taşınacak oyuncuyu, sonra hedefi seç. Hedef olarak kendini veya başka birini seçebilirsin. Eldeki eşya geride kalır. Araç taşınmaz.
 - Garajdan çıkınca sağdaki **MARKET** tezgâhına git. **E** ile aç, elin boşken fotoğrafı seç. **Her dünyada ilk çıkartma bir kez ücretsizdir.** Bu hakkı tüm oyuncular paylaşır. Yeniden katılınca veya kayıt açılınca hak yenilenmez. Hediye satılamaz. Sonrasında Mahmut, İsmail, Baran, Spor, Ekip, İbo ve İbo 2 çıkartmaları 60 TL. Damalı bayrak ve şimşek 45 TL, sökücü 15 TL.
 - Durmuş bir arabanın takılı kaputuna veya kapısının ortasına bak. Önizleme sadece sana görünür. **E** ile uygula veya **G** ile bırak. Her panel ayrı fotoğraf tutar. Yeni fotoğraf o paneldekini değiştirir. Fotoğraf sökülen parçayla taşınır. Damalı bayrak ve şimşek fotoğraf bulunmayan kapılarda görünür. Sprey gövdeyi boyar.
-- **K → Mahmut • Poyraz V12** tek oyuncuda veya oda sahibi için hazır mavi arabayı oluşturur. Normal alışveriş her oyuncuya açık.
+- **K → Mahmut • Poyraz V12** yalnızca tek oyuncuda hazır mavi arabayı oluşturur. Normal alışveriş her oyuncuya açık.
 - Eşya taşırken aynı yöne hızla dön. Güç göstergesi sarıya döndüğünde **G** ile bırak. Eşya dönüş yönüne doğru savrulur. Durduğunda güç azalır. **Shift + G** düz fırlatmayı sürdürür.
 
 ## Otomatik güncelleme
@@ -23,7 +23,7 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 - Windows'ta her açılışta [GitHub sürümleri](https://github.com/anomalydevv/Beyond-The-Road/releases) kontrol edilir. Yalnızca daha yeni kararlı sürümün Windows paketi indirilir. Geliştirme dalındaki değişiklikler ve ön sürümler kurulmaz.
 - Yeni bir paket varsa videolu Raylib penceresinde indirme miktarı, hız ve kurulum aşaması görünür. **Esc** ile bu kez kullandığın sürümü açabilirsin. Hata durumunda **Enter** yeniden dener. İnternet yoksa oyun kurulu sürümle devam eder.
 - Güncelleyici dosya boyutunu ve GitHub'ın sağladığı SHA-256 değerini karşılaştırır. Bu değer, paketin indirme sırasında değişip değişmediğini kontrol eder. Yeni kopya `%LOCALAPPDATA%\Dustbound\versions` altında ayrı bir klasöre kurulur. Ana menü çizildiğinde güncelleme etkinleşir. Sonraki açılışlarda aynı **Baslat.cmd** dosyasını kullan.
-- Yalnızca klasördeki kopyayı başlatmak ve ağ kontrolünü atlamak için `Baslat.cmd --offline` veya `python main.py --offline` kullanılabilir. **K** ile test menüsünü aç. Tek oyuncuda veya oda sahibi olarak dolu depolu araç ekleyebilir, elin boşken sprey veya çıkartma alabilirsin. Araca bakıp **E** ile uygula. **K** veya **Esc** menüyü kapatır.
+- Yalnızca klasördeki kopyayı başlatmak ve ağ kontrolünü atlamak için `Baslat.cmd --offline` veya `python main.py --offline` kullanılabilir. Test menüsü sadece tek oyuncuda **K** veya **Esc → Test menüsü** ile açılır. Yerel ağda oda sahibi dahil herkes için kapalıdır. Tek oyuncuda dolu depolu araç ekleyebilir, elin boşken sprey veya çıkartma alabilirsin. Araca bakıp **E** ile uygula. **K** veya **Esc** menüyü kapatır.
 
 ## Evler, yol araçları ve bidonlar
 
@@ -63,7 +63,7 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 ## Çatı koltuğu, kabileler ve hava olayları
 
 1. Araç dururken bir koltuk al. Yedek için **K → Koltuk** seçeneğini de kullanabilirsin. Aracın yanından çatının ortasındaki çerçeveyi hedefle. Yeşile dönünce **E** ile döner koltuğu tak. Araç başına bir çatı koltuğu takılır. Sökmek için kontağı kapat, koltuğu boşalt ve **F** tuşuna bas.
-2. Silahı eline al, koltuğa bak ve **B** ile bin. Arkadaşın zaten oturuyorsa araç dururken onun gövdesine nişan alıp **E** ile silahı ve kalan mermileri ver. Alıcının eli boş olmalı. Silahı ilk benzinlikte bulabilir, marketten satın alabilir veya oda sahibi olarak **K → Tüfek** ile deneyebilirsin.
+2. Silahı eline al, koltuğa bak ve **B** ile bin. Arkadaşın zaten oturuyorsa araç dururken onun gövdesine nişan alıp **E** ile silahı ve kalan mermileri ver. Alıcının eli boş olmalı. Silahı ilk benzinlikte bulabilir, marketten satın alabilir veya tek oyuncuda **K → Tüfek** ile deneyebilirsin.
 3. Sürücü aracı yönetirken yolcu **sol tık** ile ateş eder. Tarayıcıda basılı tut. Çatı koltuğu her yöne döner. Hassas nişan için **C** ile göz hizasına geç. Durunca **G** ile silahı aracın yanına bırakabilir veya **B** ile silahla inebilirsin.
 4. Yeni keşfedilen hurdalıklarda ve yıkık evlerde kırmızı sancakları ara. İlk kabile üçüncü durakta, başlangıçtan yaklaşık 1,6 km ileride. Çalışan motor ve silah sesi kabileyi uzaktan uyarır. Koşucular iki yandan yaklaşır, reis daha dayanıklıdır. Yavaşlarsan araca zarar verebilirler. Kampı temizleyince ateş çukurunun yanında silah, konserve ve sağlık kiti bulursun.
 5. Yoldayken şiddetli fırtınada hortum oluşabilir. **Tab** haritasındaki çizgi hortumun gidiş yönünü gösterir. Rotasından çık, açık kapıları kapat. Rüzgâr aracı yana iter, savunmasız oyunculara zarar verir ve araç başına en fazla üç dış parçayı koparır. Parçaları sonradan toplayabilirsin. Başlangıç garajının içi korunaklıdır. Denemek için açık alanda **K → Hortum başlat** seç. Çölde kum fırtınası da görüşü azaltır.
@@ -71,6 +71,8 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 Yerel ağda odadaki herkes bu paketi kullanmalı. Eski sürümlerin ağ bağlantısı uyumsuzdur. Daha önce keşfedilen duraklar yeniden oluşturulmaz.
 
 ## Zombiler ve silahlar
+
+Garajdan yol boyunca 850 metreyi geçince zombiler %8 daha hızlı koşar ve yakın dövüşte 2 puan daha fazla hasar verir.
 
 Vurulan veya araç çarpan zombi darbe yönüne göre düşer, sopası elinden ayrılır. Düşen beden artık saldırmaz. Fizik hesabı iki saniye sonra durur. Beden zamanla kararır, kurur ve 55 saniyede dağılır. `preview/dusus.mp4` dosyasında son bölüm hızlandırılmıştır.
 
@@ -122,7 +124,7 @@ Takılı tekerlekler birlikte döner ve ön tekerlekler direksiyonu izler. **F**
 - **Zımpara** ilk garajda sol duvarın ön tarafındaki tezgahta ve yol duraklarında bulunur. Gövdeye veya paslı kapıya, kaputa, bagaj kapağına ya da motora bak. Sol fareyi basılı tut veya **E** ile tek tek sürt. Tam paslı yüzey üç geçişte temizlenir. Zımpara 120 etkili geçişten sonra yırtılır. Bu işlem motor sağlığını değiştirmez.
 - Çekici **8 ileri vitesli**. Yeni oyunda başlangıç garajındaki motor %78 sağlığa sahip bir V4. Çekiciye uygun V8 bulduğunda daha iyi çekiş elde edersin. Yedek motorlar tamirhane, hurdalık ve depolarda çıkabilir. V12 ve V16 nadirdir. Motoru sökmek için kontağı kapat, motor kapağını aç ve motora bakıp **F** tuşuna bas.
 - Sert darbeler çarpma yönüne ve hıza göre parçaları koparır. Düşen parçaları tekrar toplayıp takabilirsin. Tekerleklerde çekici ve otomobil ölçüleri farklıdır. Aynı modelin kapı ve camlarını kullan.
-- Yeni başlangıç için boş bir kayıt yuvası seç. 0.1 kayıtları mevcut araçlarıyla açılır. Önceden ziyaret edilmiş duraklara yeni malzeme eklenmez. Aynı odadaki herkesin 0.6.0 kullanması gerekir.
+- Yeni başlangıç için boş bir kayıt yuvası seç. 0.1 kayıtları mevcut araçlarıyla açılır. Önceden ziyaret edilmiş duraklara yeni malzeme eklenmez. Aynı odadaki herkesin 0.6.1 kullanması gerekir.
 
 ## Hayatta kalma ve taşıma
 
@@ -147,6 +149,7 @@ Takılı tekerlekler birlikte döner ve ön tekerlekler direksiyonu izler. **F**
 | R (çekicide) | Dururken dorseyi bağla veya ayır |
 | F, G, R | Parça sök, eldeki eşyayı bırak, basılı tutarak sıvı aktar |
 | B, I, H | Bin veya in, kontak, farlar |
+| O | Kabin lambasını aç veya kapat. Sürücü ve içeride oturan yolcular kullanabilir. Lamba farlardan bağımsız çalışır ve kayıtla korunur. |
 | ↑ ve ↓ | Vites artır veya azalt. Sıra R, N, 1–5. Sirok GT 1–6, Poyraz V12 1–7, çekici 1–8 |
 | U | Ön koltuktan park frenini çek veya bırak. Vitesin yanındaki kola sol tıklayarak da kullanabilirsin |
 | Sol Shift (manuel) | Basılı tutarak debriyajı ayır, bırakarak kavrat |
@@ -160,9 +163,11 @@ Manuel viteste debriyajı oyun yönetir. Geri gitmek için dur, ↓ ile boştan 
 
 ## Arkadaşlarla oynamak
 
+**Yerel ağ → Kayıttan oda aç** ile kayıtlı dünyanı seç. Oyuncu adını girip **Odayı aç** düğmesine bas. Dolu bir ağ yuvası eski dünyayı yeniden açar. Eski sürümde otomatik bir ad kullandıysan ad girişinin altındaki önceki adını aynen yaz. Arkadaşların güncel oyunla ve kayıtlı adlarıyla yeniden katılabilir.
+
 **Kayıtlar → Ağda aç** ile tek oyunculu kaydı boş bir yuvaya kopyala. Oda kapasitesini ve istersen şifreyi seçip **Odayı aç** düğmesine bas. İlk kayıt korunur.
 
-- **Yerel ağ** menüsünden farklı oyuncu adları seçin. Oturumu açacak kişi oda adını, kapasiteyi ve isteğe bağlı şifreyi belirleyip **Yeni oda aç** seçeneğini kullanır. Sunucu sahibi de kapasiteye dahildir. Tüm yeni odalar sekiz koltuklu Bozkır 630 çekiciyle başlar.
+- **Yerel ağ** menüsünden farklı oyuncu adları seçin. Oda açmak veya katılmak için ad zorunludur. İlk girişte yazdığın adı oyun hatırlar. Oturumu açacak kişi oda adını, kapasiteyi ve isteğe bağlı şifreyi belirleyip **Yeni oda aç** seçeneğini kullanır. Sunucu sahibi de kapasiteye dahildir. Tüm yeni odalar sekiz koltuklu Bozkır 630 çekiciyle başlar.
 - **Doğrudan IP** seçeneğinde sunucunun Esc menüsündeki yerel adresi girin. **Oda listesi** modunda iki taraf da bu modu seçtikten sonra **Oda ara** ile odayı bulabilirsiniz. Gerekirse oda şifresini yazıp **Katıl** seçeneğini kullanın. Kişisel hesap şifrenizi kullanmayın.
 - **Ortak klasör** modunda oyun bir ağ bağlantı noktası açmaz. Herkesin zaten okuma, yazma ve oluşturduğu dosyaları kaldırma iznine sahip olduğu güvenilir bir ağ klasörü gerekir. **Bağlantı → Ortak klasör → Klasör** alanına yolu **Ctrl + V** ile yapıştırın. Her iki tarafta aynı paylaşımı ve oda adını seçin. Biriniz odayı açtıktan sonra diğerleri **Katıl** seçeneğini kullanabilir. Oda sahibi ağ kaydını açarken de bu yöntemi seçebilir.
 - Bu mod geçici oyun verilerini paylaşımda tutar. Klasöre erişimi olanlar bu verileri okuyabilir. Yalnızca oyun grubunuzun erişebildiği bir paylaşım kullanın. Yavaş bir paylaşımda gecikme artabilir. Oyun beklenmedik şekilde kapanıp oda adı kullanımda kalırsa yeni bir oda adı seçin. Kalıcı kayıt oda sahibinin bilgisayarındadır.

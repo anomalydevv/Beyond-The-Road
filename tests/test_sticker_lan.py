@@ -150,9 +150,9 @@ class StickerTests(unittest.TestCase):
     def test_save_full_guest_and_disconnected_guest(self):
         w, p = self.w, self.p
         p.update(z=-82, a=0.13)
-        sim.test_supply(w, p, "mahmut_car")
-        key = next(i for i in w["cars"] if i != "0")
-        c = w["cars"][key]
+        key = "modified"
+        c = w["cars"][key] = physics.vehicle("poyraz", 0, 0, -87, True)
+        c.update(paint="bluecan", stickers={"hood": "mahmut"})
         c["parts"].append(ROOF)
         c.update(fuel=7.39, decal="race", cylinders=6)
         jet = sim.item(w, "jet", "sedan", (0, 1, -82))
@@ -188,6 +188,59 @@ class StickerTests(unittest.TestCase):
         self.assertFalse(t["people"]["2"]["car"])
         self.assertEqual(t["people"]["2"]["hold"], gun)
         self.assertLess(sim.dist(t["people"]["2"], c), 13)
+
+    def test_lan_owner_cannot_use_test_menu_even_before_anyone_joins(self):
+        w, host = self.w, self.p
+        before = w["serial"]
+        for choice in ("mahmut_car", "rifle", "tornado"):
+            self.assertIn("kullanılamıyor", sim.test_supply(w, host, choice))
+        self.assertEqual(before, w["serial"])
+        self.assertNotIn("tornado", w)
+        self.assertFalse(host["hold"])
+
+    def test_required_name_before_connecting_or_opening_room(self):
+        for name in ("", "    ", "\n", "x"*19):
+            self.p["name"] = name
+            with self.assertRaises(ValueError):
+                network.Host(self.w, "Test", "", folder=self.home)
+            with self.assertRaises(ValueError):
+                network.Client("127.0.0.1", name, "")
+        self.assertEqual(network.player_name("  Çağrı   "), "Çağrı")
+
+    def test_dome_light_seats_and_persistence(self):
+        w = self.w
+        car = w["cars"]["0"] = physics.vehicle("truck", 0, 0, -85, True)
+        car["parts"].append(ROOF)
+        q = w["people"]["1"] = sim.player("Can")
+        for seat in ("", ROOF):
+            q.update(car="0" if seat else "", seat=seat)
+            network.control(w, "1", [0, 0, [], [["dome", 0]]])
+            self.assertFalse(car["dome"])
+        q.update(car="0", seat="seat_1")
+        network.control(w, "1", [0, 0, [], [["dome", 0]]])
+        self.assertTrue(car["dome"])
+        self.assertFalse(car["lights"])
+        storage.save(w, 1)
+        saved = storage.load(1)
+        storage.restore(saved, "0", sim.player("Ada"))
+        storage.restore(saved, "2", sim.player("Can"))
+        self.assertTrue(network.snapshot(saved, saved["people"]["2"])["cars"]["0"]["dome"])
+
+    def test_zombies_get_faster_and_hit_harder_later(self):
+        w, p = self.w, self.p
+        def encounter(z):
+            p.update(x=0, z=z, hp=100)
+            mob = survival.zombie(w, 0, z-4, False)
+            w["zombies"] = {"normal": mob}
+            survival.enemies(w, 1/60)
+            step = mob["z"] - (z-4)
+            mob.update(x=0, z=z-0.8, attack=1.0)
+            survival.enemies(w, 1/60)
+            return step, 100 - p["hp"]
+        early, first = encounter(-75)
+        later, second = encounter(-1000)
+        self.assertEqual((first, second), (15, 17))
+        self.assertAlmostEqual(later, early * 1.08)
 
     def test_folder_roundtrip_without_opening_network_sockets(self):
         w = self.w

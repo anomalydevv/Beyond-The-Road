@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pyray as r
 
-from game import devices, haul, sim, weather
+from game import devices, disasters, haul, sim, weather
 from game.layout import ROOF, ground, stop, world
 from game.interaction import attached
 from game.physics import STEP, step_car, vehicle
@@ -61,6 +61,14 @@ def run(width, root=Path("preview")):
         p.update(x=0, z=-65, car="0", seat="seat_0", a=0, look=0)
         w["tick"] = 3000
         view("cockpit", hud=True)
+        w["clock"] = 23
+        p.update(look=-0.28, a=0.28)
+        view("kabin_kapali")
+        sim.action(w, p, "dome")
+        view("kabin_acik")
+        sim.action(w, p, "dome")
+        p.update(look=0, a=0)
+        w["clock"] = 11.5
         scene.wide_mirror = True
         view("map", hud=True, chart=True)
         scene.wide_mirror = False
@@ -158,7 +166,7 @@ def run(width, root=Path("preview")):
         view("dolum", hud=True)
         sim.tick(w, {})
         sim.action(w, p, "drop")
-        sim.test_supply(w, p, "rifle")
+        p["hold"] = sim.item(w, "rifle", "sedan", sim.held_position(p))
         sim.enter(w, p, "0", ROOF)
         p.update(a=-0.44, look=-0.08)
         for _ in range(97):
@@ -169,7 +177,7 @@ def run(width, root=Path("preview")):
         del w["people"]["1"]
         p = passenger
         w["tick"] = round((weather.front(44, 0)[0]+58)*60)
-        sim.test_supply(w, p, "tornado")
+        disasters.start(w, p, manual=True)
         for _ in range(240):
             sim.tick(w, {})
         t = w["tornado"]

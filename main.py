@@ -58,11 +58,12 @@ def read_settings():
                     if value.get("guide") == r.KEY_TAB and "map" not in value:
                         value.pop("guide")
                     d[k].update(value)
-                    for new in ("guide", "map", "mirror", "park"):
+                    spare_keys = (*range(r.KEY_A, r.KEY_Z + 1), *range(r.KEY_F1, r.KEY_F12 + 1))
+                    for new in ("guide", "map", "mirror", "park", "dome"):
                         if new not in value and list(d[k].values()).count(d[k][new]) > 1:
                             d[k][new] = next(
                                 i
-                                for i in (r.KEY_TAB, *range(r.KEY_A, r.KEY_Z + 1))
+                                for i in (r.KEY_TAB, *spare_keys)
                                 if i not in d[k].values() and i not in (r.KEY_M, r.KEY_K)
                             )
                     # Recover old bindings that used the host shortcut.
@@ -71,7 +72,7 @@ def read_settings():
                             preferred = getattr(r, "KEY_" + KEYS[action])
                             d[k][action] = next(
                                 i
-                                for i in (preferred, *range(r.KEY_A, r.KEY_Z + 1))
+                                for i in (preferred, *spare_keys)
                                 if i not in d[k].values() and i not in (r.KEY_M, r.KEY_K)
                             )
             elif (
@@ -108,13 +109,15 @@ class Game:
         self.page = 0
         self.field = ""
         self.values = {
-            "name": self.cfg["nickname"] or "Sürücü" + str(random.randint(100, 9999)),
+            "name": self.cfg["nickname"] if self.cfg["named"] else "",
             "folder": self.cfg["shared_folder"],
             "room": "Çöl ekibi",
             "code": "",
             "ip": "",
         }
         self.limit = 4
+        self.pending_world = None
+        self.saved_from = "load"
         self.guide = False
         self.map_open = False
         self.third = False
@@ -159,6 +162,7 @@ class Game:
             r.enable_cursor()
 
     def shutdown(self):
+        self.pending_world = None
         for obj in (self.host, self.client, self.finder):
             if obj:
                 obj.close()
@@ -178,9 +182,21 @@ class Game:
         self.go("home")
         self.done = quit_game
 
-    def begin(self, kind, slot=1, backup=False):
+    def require_name(self, back):
+        try:
+            self.values["name"] = network.player_name(self.values["name"])
+        except ValueError:
+            self.edit("name", "Yerel ağ için oyuncu adını yaz", back)
+            return False
+        return True
+
+    def begin(self, kind, slot=1, backup=False, *, as_room=False):
+        if kind in ("join", "host") and not self.require_name("network"):
+            return
+        self.pending_world = None
         self.copy_to = None
         self.kind = kind
+        self.as_room = as_room
         self.slot = slot
         self.backup = backup
         self.stage = 0
@@ -189,28 +205,49 @@ class Game:
         self.third = False
         self.guide = False
         self.map_open = False
-        if kind == "load" and "kişi" in self.saves.get(slot, ("", ""))[1]:
-            self.go("resume_lan")
-        else:
-            self.go("loading")
+        if kind == "load":
+            self.saved_from = "lan_load" if as_room else "load"
+            try:
+                # The backup may have a different capacity from the current slot.
+                self.pending_world = storage.load(slot, backup)
+            except ERRORS as exc:
+                self.message("Kayıt okunamadı • " + str(exc))
+                self.go("load" if backup else "recover")
+                return
+            if self.pending_world["limit"] > 1 or as_room:
+                if self.pending_world["limit"] == 1:
+                    self.copy_to = next(n for n in range(1, len(self.saves) + 2) if n not in self.saves)
+                else:
+                    self.values["room"] = self.pending_world.get("room_title", self.values["room"])
+                self.go("resume_lan")
+                return
+        self.go("loading")
 
     def resume_lan(self):
         u = self.ui
         u.title("Yerel ağ kaydını aç")
-        u.text("Oda şifresi kaydedilmez. İstersen bu oturuma yeni bir şifre koyabilirsin.", 80, 184, 23)
-        u.navigation(5 + bool(self.copy_to) + (self.cfg["lan_mode"] == 1))
+        u.text(f"Yuva {self.slot:02}   •   Oda şifresi kaydedilmez. Arkadaşların eski adlarıyla katılsın.", 80, 184, 22)
+        u.navigation(6 + bool(self.copy_to) + (self.cfg["lan_mode"] == 1))
         if self.copy_to and u.button("Kapasite", 643, 243, 425, 54, str(self.limit) + " kişi"):
             self.limit = 2 if self.limit == 8 else self.limit + 1
         if self.copy_to:
             u.text(f"Yuva {self.copy_to} için ayrı kopya", 645, 322, 22, AMBER)
-        if u.button("Oda adı", 80, 243, 505, 54, self.values["room"]):
+        else:
+            u.text(f"{self.pending_world['limit']} kişilik oda", 645, 253, 23, AMBER)
+        if u.button("Oyuncu adı", 80, 243, 505, 54, self.values["name"] or "Zorunlu"):
+            self.edit("name", "Oyuncu adı", "resume_lan")
+        if u.button("Oda adı", 80, 307, 505, 54, self.values["room"]):
             self.edit("room", "Oda adı", "resume_lan")
-        if u.button("Oda şifresi", 80, 313, 505, 54, "•" * len(self.values["code"]) or "Yok"):
+        if u.button("Oda şifresi", 80, 371, 505, 54, "•" * len(self.values["code"]) or "Yok"):
             self.edit("code", "Oda şifresi", "resume_lan")
-        if u.button("Odayı aç", 80, 416):
-            self.go("loading")
-        if u.button("Geri", 80, 478) or r.is_key_pressed(r.KEY_ESCAPE):
-            self.go("load")
+        if u.button("Odayı aç", 80, 465) and self.require_name("resume_lan"):
+            if self.cfg["lan_mode"] == 1 and not self.values["folder"]:
+                self.message("Önce ortak klasörü seç")
+            else:
+                self.go("loading")
+        if u.button("Geri", 80, 527) or r.is_key_pressed(r.KEY_ESCAPE):
+            self.pending_world = None
+            self.go(self.saved_from)
         self.transport_menu("resume_lan", 641, 403)
 
     def loading(self):
@@ -226,9 +263,6 @@ class Game:
         )
         if self.stage == 0:
             folder = self.values["folder"] if self.cfg["lan_mode"] == 1 else None
-            if self.cfg["nickname"] != self.values["name"]:
-                self.cfg["nickname"] = self.values["name"]
-                storage.settings(self.cfg)
             if self.kind == "join":
                 if not self.client:
                     self.client = network.Client(self.values["ip"], self.values["name"], self.values["code"],
@@ -240,15 +274,17 @@ class Game:
                 self.w = self.client.state
             else:
                 if self.kind == "load":
-                    self.w = storage.load(self.slot, self.backup)
+                    self.w, self.pending_world = self.pending_world, None
                     if self.copy_to:
                         self.w["limit"] = self.limit
                 else:
                     self.w = new_world(random.randrange(1, 1000000), self.limit if self.kind == "host" else 1)
-                storage.restore(self.w, "0", player(self.values["name"]))
+                nick = network.player_name(self.values["name"]) if self.w["limit"] > 1 else "Sürücü"
+                storage.restore(self.w, "0", player(nick))
                 if self.w["limit"] > 1:
                     self.host = network.Host(self.w, self.values["room"], self.values["code"],
                                              folder=folder, announce=self.cfg["lan_mode"] == 2)
+                    self.w["room_title"] = self.host.title
                     if self.copy_to:
                         storage.save(self.w, self.copy_to, new_only=True)
                         self.slot = self.copy_to
@@ -365,11 +401,8 @@ class Game:
         return [self.yaw, self.look, down, events]
 
     def update(self, dt):
-        if self.mode == "game" and r.is_key_pressed(r.KEY_K):
-            if self.client:
-                self.message("Test menüsünü oda sahibi açabilir")
-            elif not self.w["people"][self.pid].get("dead"):
-                self.go("tester")
+        if self.mode == "game" and self.can_test() and r.is_key_pressed(r.KEY_K):
+            self.go("tester")
         elif self.host and self.mode == "game" and r.is_key_pressed(r.KEY_M):
             self.go("teleport")
         elif self.mode == "game" and self.wait <= 0 and r.is_key_pressed(self.cfg["keys"]["use"]):
@@ -512,8 +545,9 @@ class Game:
                 self.field = k
                 self.field_label = label
                 self.go("bind")
-        if u.button("Sayfa " + str(self.page + 1) + " / 3", 78, 559, 298):
-            self.page = (self.page + 1) % 3
+        pages = (len(KEYS) + 9) // 10
+        if u.button(f"Sayfa {self.page + 1} / {pages}", 78, 559, 298):
+            self.page = (self.page + 1) % pages
         if u.button("Varsayılan tuşlar", 400, 559, 325):
             self.cfg["keys"] = defaults()["keys"]
             storage.settings(self.cfg)
@@ -547,6 +581,9 @@ class Game:
                maxw=1060 if folder else 566)
         if folder:
             u.text("Herkesin yazabildiği mevcut klasörün yolunu Ctrl + V ile yapıştır.", 80, 416, 22)
+        elif self.field == "name" and self.cfg["nickname"]:
+            u.text("Eski kayıttaki karakterin için aynı adı yaz. Önceki adın " + self.cfg["nickname"],
+                   80, 416, 21, GRAY, maxw=1060)
         u.navigation(2)
         if u.button("Tamam", 80, 325, 280):
             v = self.buffer.strip()
@@ -563,6 +600,10 @@ class Game:
                         self.message("Ortak klasör bulunamadı • Tam yolu kontrol et")
                         return
                     self.cfg["shared_folder"] = v
+                    storage.settings(self.cfg)
+                if self.field == "name":
+                    v = network.player_name(v)
+                    self.cfg.update(nickname=v, named=True)
                     storage.settings(self.cfg)
                 self.values[self.field] = v
                 self.go(self.back)
@@ -605,16 +646,21 @@ class Game:
             except (ValueError, TypeError, RecursionError):
                 self.message("Geçersiz oda duyurusu")
         mode = self.cfg["lan_mode"]
-        u.navigation(9 + (mode == 2) + len(self.rooms))
+        u.navigation(10 + (mode == 2) + len(self.rooms))
         for j, (k, t) in enumerate((("name", "Oyuncu adı"), ("room", "Oda adı"), ("code", "Oda şifresi"))):
             value = self.values[k] if k != "code" else "•" * len(self.values[k]) or "Yok"
+            if k == "name" and not value:
+                value = "Zorunlu"
             if u.button(t, 78, 183 + j * 54, 490, 47, value):
                 self.edit(k, t, "network")
         if u.button("Kapasite", 78, 345, 490, 47, str(self.limit) + " kişi"):
             self.limit = self.limit % 8 + 1 if self.limit < 8 else 2
         u.text("Kayıtlı karakterin için aynı adla katıl.", 85, 412, 21, GRAY)
-        if u.button("Yeni oda aç", 78, 466, 490, 53):
+        if u.button("Yeni oda aç", 78, 448, 490, 48) and self.require_name("network"):
             self.go("host")
+        if u.button("Kayıttan oda aç", 78, 504, 490, 48, active=bool(self.saves)):
+            self.save_page = 0
+            self.go("lan_load")
         self.transport_menu("network", 643, 183)
         if mode == 2 and u.button("Oda ara", 643, 237, 525):
             if self.finder:
@@ -628,6 +674,8 @@ class Game:
         if mode != 1 and u.button("Sunucu IP adresi", 643, 520, 525, 48, self.values["ip"] or "Gir"):
             self.edit("ip", "Sunucu IP adresi", "network")
         if u.button("Katıl", 643, 579, 525, 48):
+            if not self.require_name("network"):
+                return
             if mode == 1 and not self.values["folder"]:
                 self.message("Önce ortak klasörü seç")
             elif mode != 1 and not self.values["ip"]:
@@ -639,8 +687,10 @@ class Game:
 
     def slots(self):
         u = self.ui
+        lan_load = self.mode == "lan_load"
+        host = self.mode == "host"
         load = self.mode == "load"
-        u.title("Kayıtlar" if load else "Kayıt yuvası seç")
+        u.title("Kayıttan oda aç" if lan_load else "Kayıtlar" if load else "Kayıt yuvası seç")
         page = getattr(self, "save_page", 0)
         base = page * 3
         u.navigation(
@@ -658,9 +708,11 @@ class Game:
                 737,
                 65,
                 info[1] if info else "",
-                not load or bool(info),
+                not (load or lan_load) or bool(info),
             ):
-                if load:
+                if lan_load or (host and info):
+                    self.begin("load", i, as_room=True)
+                elif load:
                     self.begin("load", i)
                 elif info:
                     self.pending = (self.mode, i)
@@ -673,19 +725,25 @@ class Game:
                 and "Tek oyuncu" in info[1]
                 and u.button("Ağda aç", 833, 137 + row * 80, 274, 65)
             ):
-                self.begin("load", i)
-                self.copy_to = next(n for n in range(1, len(self.saves) + 2) if n not in self.saves)
-                self.go("resume_lan")
+                self.begin("load", i, as_room=True)
         pages = max(2, (max(self.saves, default=0) + 2) // 3)
+        if host and all(i in self.saves for i in range(1, pages * 3 + 1)):
+            pages += 1
         if u.button(f"Sayfa {page + 1}/{pages}", 425, 500, 265):
             self.save_page = (page + 1) % pages
         if u.button("Geri", 78, 500, 270) or r.is_key_pressed(r.KEY_ESCAPE):
-            self.go("home")
+            self.go("network" if lan_load or host else "home")
         if load:
             u.text("Yerel ağ kayıtlarını açınca oda yeniden kurulur.", 80, 455, 21, GRAY)
+        elif host or lan_load:
+            u.text("Dolu yuvadan devam et. Tek oyunculu dünyalar ayrı bir yuvaya kopyalanır.", 80, 455, 20, GRAY)
+
+    def can_test(self):
+        return (self.w["limit"] == 1 and not self.host and not self.client
+                and not self.w["people"][self.pid].get("dead"))
 
     def test_menu(self):
-        if self.client or r.is_key_pressed(r.KEY_K) or r.is_key_pressed(r.KEY_ESCAPE):
+        if not self.can_test() or r.is_key_pressed(r.KEY_K) or r.is_key_pressed(r.KEY_ESCAPE):
             self.go("game")
             return
         u = self.ui
@@ -831,6 +889,8 @@ class Game:
             ("Ana menü", "leave"),
             ("Oyundan çık", "exit"),
         ]
+        if self.can_test():
+            opts.append(("Test menüsü   •   K", "tester"))
         u.navigation(len(opts))
         for j, (label, k) in enumerate(opts):
             if u.button(label, 79, 205 + j * 62, 407, 52, active=k != "save" or not self.client):
@@ -857,7 +917,7 @@ class Game:
             u.text("Önceki kayıt sürümü denensin mi?", 80, 218, 27)
             u.navigation(2)
             if u.button("Yedeği aç", 80, 320):
-                self.begin("load", self.slot, True)
+                self.begin("load", self.slot, True, as_room=self.as_room)
             if u.button("İptal", 80, 380) or r.is_key_pressed(256):
                 self.go("home")
         elif self.mode == "overwrite":
@@ -961,15 +1021,15 @@ class Game:
                 self.resume_lan()
             elif self.mode == "edit":
                 self.editor()
-            elif self.mode in ("new", "host", "load"):
+            elif self.mode in ("new", "host", "load", "lan_load"):
                 self.slots()
             elif self.mode != "game":
                 self.confirm()
         except ERRORS as exc:
             if self.mode == "loading":
                 self.end()
-                if self.kind == "load" and not self.backup and not isinstance(exc, OSError):
-                    self.go("recover")
+                if self.kind == "load":
+                    self.go(self.saved_from)
                 if self.kind == "join":
                     self.go("network")
             self.message("İşlem başarısız • " + str(exc))

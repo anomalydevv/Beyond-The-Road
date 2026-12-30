@@ -79,7 +79,9 @@ def run():
         press(r.KEY_J)
         assert g.mode == "bind"
         press(r.KEY_O)
-        assert storage.settings()["keys"]["use"] == r.KEY_O
+        assert g.mode == "bind" and g.cfg["keys"]["dome"] == r.KEY_O
+        press(r.KEY_F2)
+        assert storage.settings()["keys"]["use"] == r.KEY_F2
         press(r.KEY_ESCAPE)
         press(r.KEY_ESCAPE)
         assert g.mode == "pause", g.mode
@@ -106,6 +108,16 @@ def run():
         g.ui.focus = 2
         press(r.KEY_ENTER)
         assert g.mode == "network"
+        assert not g.values["name"]
+        g.ui.focus = 4
+        press(r.KEY_ENTER)
+        assert g.mode == "edit" and g.field == "name"
+        g.buffer = "  "
+        press(r.KEY_ENTER)
+        assert g.mode == "edit"
+        g.buffer = "Ece"
+        press(r.KEY_ENTER)
+        assert g.mode == "network" and storage.settings()["nickname"] == "Ece"
         g.ui.focus = 3
         press(r.KEY_ENTER)
         assert g.limit == 5
@@ -118,9 +130,14 @@ def run():
         assert g.host and g.w["cars"]["0"]["model"] == "truck" and not g.w["cars"]["0"]["trailer"]
         g.save()
         g.end()
-        g.begin("load", 2)
+        g.go("network")
+        g.ui.focus = 5
+        press(r.KEY_ENTER)
+        assert g.mode == "lan_load"
+        g.ui.focus = 1
+        press(r.KEY_ENTER)
         assert g.mode == "resume_lan"
-        g.ui.focus = 2
+        g.ui.focus = 3
         press(r.KEY_ENTER)
         advance(10)
         assert g.host and g.host.w["limit"] == 5 and g.mode == "game"
@@ -129,7 +146,7 @@ def run():
         g.ui.focus = 1
         press(r.KEY_ENTER)
         assert g.mode == "resume_lan" and g.copy_to == 3
-        g.ui.focus = 3
+        g.ui.focus = 4
         press(r.KEY_ENTER)
         advance(10)
         assert g.host and g.slot == 3 and storage.load(1)["limit"] == 1
@@ -174,14 +191,28 @@ def run():
             assert g.mode == "game" and network.dist(guest, g.w["people"]["0"]) < 4
             before = set(g.w["cars"])
             press(r.KEY_K)
-            assert g.mode == "tester"
-            press(r.KEY_ENTER)
-            assert g.mode == "game" and len(g.w["cars"]) == len(before) + 1
+            assert g.mode == "game" and set(g.w["cars"]) == before
             key = "qa-sport"
             car = g.w["cars"][key] = vehicle("sport", 0, 0, -49, True)
             g.w["people"]["0"].update(car=key, seat="seat_0")
             guest.update(car=key, seat="seat_1")
             advance(4)
+            press(r.KEY_O)
+            assert car["dome"]
+            for _ in range(48):
+                client.poll([0, 0, [], []])
+                press()
+                if client.state["cars"].get(key, {}).get("dome"):
+                    break
+            assert client.state["cars"][key]["dome"]
+            client.poll([0, 0, [], [["dome", 0]]])
+            for _ in range(48):
+                client.poll([0, 0, [], []])
+                press()
+                if not car["dome"]:
+                    break
+            assert not car["dome"]
+            print("LAN name, save browser, K blocked, cabin light sync OK")
             press(r.KEY_J)
             assert g.scene.wide_mirror
             press(r.KEY_J)

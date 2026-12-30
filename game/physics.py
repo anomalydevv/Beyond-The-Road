@@ -59,6 +59,7 @@ def vehicle(model, x, y, z, complete=False):
         "health": 100.0,
         "km": 0.0,
         "lights": False,
+        "dome": False,
         "parts": list(SLOTS[model]) if complete else [],
         "open": {},
         "brake": False,

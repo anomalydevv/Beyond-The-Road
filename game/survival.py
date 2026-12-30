@@ -9,6 +9,7 @@ from .mesh import BLACK, IRON, IVORY, SILVER
 
 # damage, cooldown (ticks), starting ammo, range
 GUNS = {"pistol": (40, 15, 24, 42), "rifle": (95, 39, 12, 95), "smg": (22, 5, 72, 52)}
+HARD_ZONE = 850
 
 
 def collect_cash(w):
@@ -270,6 +271,9 @@ def enemies(w, dt):
         reach = 0.78 if vehicle else 1.23
         if d > reach:
             speed = 3.92 if z.get("runner") else 2.95 if z.get("champion") else 1.78
+            # Keep the garage and the first roadside encounter unchanged.
+            if abs(z["z"]) > HARD_ZONE:
+                speed *= 1.08
             if z.get("runner"):
                 a += z["flank"] * clamp((d - 3) / 13, 0, 0.42)
             dx, dz = rotate(0, -dt * speed, a)
@@ -291,6 +295,8 @@ def enemies(w, dt):
                         q.update(msg="Araca saldırıyorlar! Hareket et veya ateş aç", timer=0.9)
             else:
                 damage = 28 if z.get("champion") else 15
+                if abs(z["z"]) > HARD_ZONE:
+                    damage += 2
                 p["hp"] = max(0, p.get("hp", 100) - damage)
                 p.update(msg=f"Sopa darbesi  −{damage}", timer=0.65)
         swing = clamp(1 - abs(z["attack"] - 1.0) * 3.8, 0, 1)

@@ -320,6 +320,21 @@ def upper(g, m):
             R((i * 0.464, 0.995, e - 0.113), (i * 0.464, 1.014, e - 0.113), 0.096, SEAL, 16)
 
 
+def dome_position(model):
+    front, rear, roof = cabin(model)
+    rake, back = PROFILE[model][:2]
+    return 0, roof - 0.092, min(front + rake + 0.28, (front + rake + rear - back) * 0.5)
+
+
+def dome_lamp(on):
+    g = Geo()
+    g.chamfer(0, 0.029, 0, 0.225, 0.054, 0.128, 0.014, SEAL)
+    g.chamfer(-0.019, 0, 0, 0.162, 0.016, 0.098, 0.006, 0xFFE0A2 if on else 0x99978B, 252 if on else 255)
+    g.box(0.081, 0, 0, 0.029, 0.017, 0.064, 0x494544)
+    g.box(0.081, -0.009, -0.014 if on else 0.014, 0.016, 0.003, 0.008, IVORY)
+    return g
+
+
 def mirror_position(m):
     # Intersect a ray above the driver's line of sight with the sloping windshield.
     rake, _, waist, _ = PROFILE[m]

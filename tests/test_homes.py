@@ -68,8 +68,9 @@ class Transfer(unittest.TestCase):
         self.w["items"].clear()
         self.p = self.w["people"]["0"] = sim.player("Ada")
         self.p.update(x=0, z=-45, a=0, look=math.atan2(0.36-1.65, 2))
-        sim.test_supply(self.w, self.p, "empty_can")
+        self.p["hold"] = sim.item(self.w, "fuel", "truck", sim.held_position(self.p))
         self.held = self.w["items"][self.p["hold"]]
+        self.held["amount"] = 0
         self.key = sim.item(self.w, "oil", "sedan", (0, 0, -47))
         self.other = self.w["items"][self.key]
 

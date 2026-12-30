@@ -73,6 +73,7 @@ KEYS = {
     "map": "TAB",
     "mirror": "J",
     "park": "U",
+    "dome": "O",
 }
 LABELS = [
     "İleri / Gaz",
@@ -105,6 +106,7 @@ LABELS = [
     "Mini harita",
     "Geniş dikiz aynası",
     "Park frenini çek / bırak",
+    "Kabin lambası",
 ]
 
 
@@ -208,6 +210,7 @@ def driving_tip(c, key, guide):
 def defaults():
     return {
         "nickname": "",
+        "named": False,
         "lan_mode": 0,
         "shared_folder": "",
         "keys": {k: getattr(r, "KEY_" + v) for k, v in KEYS.items()},
@@ -707,6 +710,8 @@ class UI:
                     status.append("DEBRİYAJ")
                 if c["lights"]:
                     status.append("FAR")
+                if c.get("dome"):
+                    status.append("KABİN")
                 if c.get("slide", 0) > 0.25:
                     status.append("YANLAMA")
                 if c.get("nitro", 0) > 0:
@@ -735,7 +740,8 @@ class UI:
                     title += f"  V{c['cylinders']}"
                 self.text(f"{title}    {c['rpm']:.0f} d/d", 42, 592, 21, PAPER, 2, maxw=436)
                 self.text(
-                    f"Motor %{c['health']:.0f}    Uyum %{100 * efficiency(c):.0f}    {key('mirror')} Ayna",
+                    f"Motor %{c['health']:.0f}    Uyum %{100 * efficiency(c):.0f}    {key('mirror')} Ayna"
+                    + (f"    {key('dome')} Kabin lambası" if p["seat"] != ROOF else ""),
                     42,
                     626,
                     18,
