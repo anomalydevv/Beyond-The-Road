@@ -7,7 +7,7 @@ from time import perf_counter
 import pyray as r
 
 from . import art, customs, haul, lighting, ragdoll, sport, survival, vehicles, weather
-from .actors import palette, pose, rider_pose, segment, skin
+from .actors import BONE_ROWS, pose, rider_pose, segment, skin, soft_palette
 from .interaction import attached, seat_eye
 from .layout import (
     FACTORY,
@@ -20,6 +20,7 @@ from .layout import (
     brake_lever,
     barricades,
     bike_transform,
+    body_point,
     cabin,
     clamp,
     dist,
@@ -43,8 +44,30 @@ from .weapons import MUZZLE
 @lru_cache(maxsize=48)
 def fallen_skin(nodes):
     parts = list(ragdoll.fallen_pose(nodes))
-    data = [v for row in palette(parts) for v in row]
+    data = [v for row in soft_palette(parts) for v in row]
     return parts[1:3], data
+
+
+def bike_contacts(c, seed):
+    """Ground shadows in bike-local metres, based on the actual fork and tyre positions."""
+    for slot in ("wheel_0", "wheel_1", "frame"):
+        if slot == "frame":
+            u, v, j = 0, 0.31, -0.04
+            fade = 0.74
+        elif slot in c["parts"]:
+            u, v, j = SLOTS["bike"][slot]
+            if slot == "wheel_0":
+                u, j = rotate(u, j + .445, c["turn"])
+                j -= .445
+            # Contact at the tyre tread, not directly below the hub when leaning.
+            v, fade = 0, .36
+        else:
+            yield OFF
+            continue
+        x, y, z = body_point(c, u, v, j)
+        dx, dz = rotate(x - c["x"], z - c["z"], -c["a"])
+        gap = max(0, y - ground(x, z, seed))
+        yield dx, dz, clamp(1 - gap / fade, 0, 1), gap
 
 
 def matrix(x, y, z, a=0, p=0, b=0):
@@ -215,7 +238,7 @@ class Scene:
             key = program.id, "bones[0]"
             if key not in self.locs:
                 self.locs[key] = r.get_shader_location(program, key[1])
-            r.set_shader_value_v(program, self.locs[key], data, r.SHADER_UNIFORM_VEC4, 55)
+            r.set_shader_value_v(program, self.locs[key], data, r.SHADER_UNIFORM_VEC4, BONE_ROWS)
 
     def release(self, key):
         for mesh in self.mesh.pop(key):
@@ -274,10 +297,27 @@ class Scene:
 
     def camera(self, w, me, third, fov, shake):
         x, y, z, a, l = me["x"], me["y"] + me["height"], me["z"], me["a"], me["look"]
-        if me["car"]:
-            c = w["cars"][me["car"]]
-            if third:
+        if fall := me.get("fall"):
+            # Look across the trajectory so the bike doesn't hide its rider.
+            a -= fall["side"] * 1.21 * (1 - fall.get("stand", 0)**2)
+            y, l = me["y"] + .78, -.35
+            blocks = list(obstacles(w, z))
+            for _ in range(16):
+                nx, nz = x - sin(a)*.28, z + cos(a)*.28
+                if any(hit(nx, nz, b, .12) for b in blocks):
+                    break
+                x, y, z = nx, max(y+.102, ground(nx, nz, w["seed"])+.4), nz
+        follow = me["car"]
+        if me.get("dead") and me.get("crash_until", 0) > w["tick"]:
+            follow = me.get("last_car")
+            third = True
+        if follow and follow in w["cars"]:
+            c = w["cars"][follow]
+            if third or c.get("motion"):
                 x, y, z = c["x"], c["y"] + 1.45, c["z"]
+                if c.get("motion"):
+                    x, y, z = body_point(c, 0, cabin(c["model"])[2]*.5, 0)
+                    y += .7
                 l = clamp(l - 0.26, -1.12, 0.18)
                 blocks = list(obstacles(w, z))
                 if c["model"] == "truck":
@@ -301,7 +341,7 @@ class Scene:
                     if shake:
                         l += c["pitch"]
         aboard = w["cars"].get(me["car"] or me.get("cabin"))
-        if aboard and shake and aboard.get("shake", 0) and not third and not me["hold"]:
+        if aboard and shake and aboard.get("shake", 0) and not third and not me["hold"] and not aboard.get("motion"):
             kick = rocking(aboard)
             l += kick * 0.44
             x += cos(a) * kick * 0.36
@@ -324,7 +364,6 @@ class Scene:
         m = c["model"]
         _, w, l, *_ = MODELS[m]
         p, b = c["pitch"], c["roll"] + c["flip"] + rocking(c)
-        y += (cabin(m)[2] + 0.054) * 0.5 * (1 - cos(c["flip"]))
         lamps = (
             float(c["lights"]),
             1.0 if c["brake"] else 0.466 if c["lights"] else 0.0,
@@ -344,7 +383,12 @@ class Scene:
                     model, v, j = fork, v-.946, j+.445
                 spin = c["spin"] if slot.startswith("wheel") else 0
                 self.draw(art.component, (m, slot), u, v, j, p=spin, parent=model, lights=lamps)
-            self.draw(shadow, (1.08, 2.39), c["x"], c["y"], c["z"], a, c["pitch"], cast=False)
+            if c is not self.near_car and range_to_car < 55 and not c.get("motion"):
+                for (dx, dz, strength, _), size in zip(bike_contacts(c, self.seed),
+                                                      ((.29, .5), (.34, .52), (.68, 1.19))):
+                    if strength > .25:
+                        sx, _, sz = world(c, dx, 0, dz)
+                        self.draw(shadow, size, sx, ground(sx, sz, self.seed), sz, a, c["pitch"], cast=False)
             return
         self.draw(
             art.chassis,
@@ -447,7 +491,7 @@ class Scene:
                     self.draw(flame, (True,), side * 0.982, 3.72, 1.689, parent=parent)
             else:
                 self.draw(flame, (False,), -0.54, 0.28, l * 0.5 + 0.08, parent=parent)
-        if c is not self.near_car:
+        if c is not self.near_car and not c.get("motion"):
             self.draw(
                 shadow, (w * 1.46, l * 1.27), x, ground(x, z, self.seed), z, a, p * 0.79, c["roll"] * 0.6
             )
@@ -584,8 +628,10 @@ class Scene:
                 parent = matrix(x, y, z - self.origin, a, 0, roll)
                 x = y = z = a = roll = 0
             tint = (0.0, 0.0, 0.0, o.get("rust", 1.0))
+            if o.get("paint") or o.get("sticker") in self.photos:
+                tint += customs.finish(o)
             if o.get("sticker") in self.photos:
-                tint += OFF + self.sticker(o["sticker"], o["model"], o["slot"])
+                tint += self.sticker(o["sticker"], o["model"], o["slot"])
             self.draw(art.component, args, x, y, z, a, tilt, roll, parent, lights=tint)
         for key, slot, ident, mode in pours.values():
             start = necks.get(ident)
@@ -641,7 +687,8 @@ class Scene:
             z,
             a,
             p,
-            lights=(0.0, 1.0 if tow.get("brake") else 0.44 if tow.get("lights") else 0.0, 0.0, 0.0),
+            lights=(0.0, 1.0 if tow.get("brake") else 0.44 if tow.get("lights") else 0.0, 0.0, 0.0)
+            + customs.finish(t),
         )
         parent = matrix(x, y, z - self.origin, a, p)
         if t.get("box"):
@@ -654,9 +701,11 @@ class Scene:
                 hx, _, hz = world(t, 0, 0, haul.HINGE)
                 hinge = matrix(hx, top, hz - self.origin, a)
                 transform = r.matrix_multiply(r.matrix_scale(1, 1, stretch), matrix(0, 0, 0, 0, slope))
-                self.draw(haul.ramp, (True,), 0, 0, 0, parent=r.matrix_multiply(transform, hinge))
+                self.draw(haul.ramp, (True,), 0, 0, 0, parent=r.matrix_multiply(transform, hinge),
+                          lights=OFF + customs.finish(t))
             else:
-                self.draw(haul.ramp, (False,), 0, haul.DECK, haul.HINGE, 0, -pi / 2, parent=parent)
+                self.draw(haul.ramp, (False,), 0, haul.DECK, haul.HINGE, 0, -pi / 2, parent=parent,
+                          lights=OFF + customs.finish(t))
         for side in (-1, 1):
             for j in (1.744, 2.869):
                 self.draw(haul.tyre, (side, near), side * 1.075, 0.45, j, 0, t["spin"], 0, parent)
@@ -942,8 +991,11 @@ class Scene:
             _, cw, cl, *_ = MODELS[nearest["model"]]
             self.uniform(
                 "carSize", cw * 0.5, cl * 0.5, 1 if nearest["brake"] else 0.28 if nearest["lights"] else 0,
-                1 + nearest.get("wheelie", 0) if nearest["model"] == "bike" else 0
+                -1 if nearest.get("motion") else float(nearest["model"] == "bike")
             )
+            if nearest["model"] == "bike" and not nearest.get("motion"):
+                for j, patch in enumerate(bike_contacts(nearest, self.seed)):
+                    self.uniform(f"contactPatch[{j}]", *patch)
         else:
             self.uniform("carSize", -100, -100, 0, 0)
         self.focus = (x, y, z)
@@ -989,7 +1041,7 @@ class Scene:
             model = car["model"]
             _, lamp_y, longitudinal = vehicles.dome_position(model)
             roll = car["roll"] + car["flip"] + rocking(car)
-            base = car["y"] + (cabin(model)[2] + 0.054) * 0.5 * (1 - cos(car["flip"]))
+            base = car["y"]
             frame = matrix(car["x"], base, car["z"] - self.origin, car["a"], car["pitch"], roll)
             pos = r.vector3_transform((0, lamp_y, longitudinal), frame)
             self.uniform(f"domePos[{j}]", pos.x, pos.y, pos.z, MODELS[model][1] * 0.5)
@@ -999,8 +1051,10 @@ class Scene:
         self.skins = {}
         self.opaque, self.panes, self.casters, self.decals = [], [], [], []
         driven = w["cars"].get(me["car"])
+        if driven and driven.get("motion"):
+            third = True
         inside = driven if driven and me["seat"] != ROOF and driven["model"] != "bike" else None
-        display_mirror = inside and not driven["flip"] and (self.wide_mirror or driven["gear"] < 0)
+        display_mirror = inside and not driven.get("motion") and (self.wide_mirror or driven["gear"] < 0)
         interior = inside if not third or display_mirror else None
         own = range(0)
         column = round((me["x"] - road(me["z"], self.seed)) / 256)
@@ -1070,14 +1124,17 @@ class Scene:
         for q in (*w["people"].values(), *w.get("zombies", {}).values()):
             if q.get("dead") or (q.get("enemy") and dist(q, me) > 95):
                 continue
-            first = q is me and not (third and me["car"])
+            first = q is me and not q.get("fall") and not (third and me["car"])
             if first and w["items"].get(q["hold"], {}).get("slot") in customs.STICKERS:
                 continue
             riding = q["car"] and w["cars"][q["car"]]["model"] == "bike"
             if (first and not riding and look > -0.42 and not q.get("target")) or dist(q, me) > distance:
                 continue
             wheel = None
-            if riding:
+            if fall := q.get("fall"):
+                root = matrix(fall["x"], fall["y"], fall["z"]-self.origin, fall["a"])
+                self.draw(shadow, (1.15, 1.0), q["x"], ground(q["x"], q["z"], self.seed), q["z"], q["a"])
+            elif riding:
                 c = w["cars"][q["car"]]
                 bx, by, bz, yaw, pitch, roll = bike_transform(c)
                 root = matrix(bx, by, bz-self.origin, yaw, pitch, roll)
@@ -1086,9 +1143,8 @@ class Scene:
                 sx, sy, sz = seat_base(c["model"], q["seat"])
                 if q["seat"] == "seat_0":
                     wheel = (cabin(c["model"])[0] + 0.484 - sz, -c["turn"] * 4)
-                py = c["y"] + (cabin(c["model"])[2] + 0.054) * 0.5 * (1 - cos(c["flip"]))
                 parent = matrix(
-                    c["x"], py, c["z"] - self.origin, c["a"], c["pitch"], c["roll"] + c["flip"] + rocking(c)
+                    c["x"], c["y"], c["z"] - self.origin, c["a"], c["pitch"], c["roll"] + c["flip"] + rocking(c)
                 )
                 # Leave breathing room under low roofs even on the first frame of entry.
                 base = sy - 0.43 if q["seat"] == ROOF else min(sy - 0.43, cabin(c["model"])[2] - 1.57)
@@ -1120,7 +1176,9 @@ class Scene:
                 pov=first,
                 weapon=(held["slot"], held.get("tilt", 0)) if gun else None,
             )
-            if riding:
+            if fall:
+                parts = ragdoll.fallen_pose(fall["nodes"])
+            elif riding:
                 parts = rider_pose(c, sit, sin(w["tick"] * 0.041))
             parts = list(parts)
             if q.get("wrench") and q.get("target"):
@@ -1131,7 +1189,7 @@ class Scene:
             self.draw(skin, (first, bool(q.get("enemy")), bool(q.get("champion"))), 0, 0, 0, parent=root)
             transform = self.opaque[-1][1]
             self.skins[id(transform)] = r.ffi.new(
-                "float[]", [v for row in palette(parts) for v in row] + [0] * 4
+                "float[]", [v for row in soft_palette(parts) for v in row] + [0] * 4
             )
             for name, pos, rotation, scale in [] if first else parts[1:3]:
                 local = r.matrix_multiply(

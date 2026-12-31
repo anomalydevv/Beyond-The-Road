@@ -372,7 +372,7 @@ class UI:
         if r.is_key_pressed(r.KEY_UP):
             self.focus = (self.focus - 1) % n
         self.focus %= n
-        self.mouse_moved = self.mouse != self.oldmouse and not any(
+        self.mouse_moved = self.oldmouse is not None and self.mouse != self.oldmouse and not any(
             r.is_key_pressed(k) for k in (r.KEY_ENTER, r.KEY_UP, r.KEY_DOWN, r.KEY_TAB)
         )
         self.oldmouse = self.mouse
@@ -663,7 +663,17 @@ class UI:
         def key(k):
             return keystr(config["keys"][k])
 
+        if fall := p.get("fall"):
+            state = "Ayağa kalkıyorsun" if "stand" in fall else "Araçtan düştün"
+            self.rect(435, 633, 410, 47, INK, 208)
+            self.text(f"{state}    •    Can  {p['hp']:.0f}", 640, 643, 23, PAPER, 1, .5)
+            return
         if p.get("dead"):
+            if p.get("crash_until", 0) > w["tick"]:
+                self.rect(270, 636, 740, 48, INK, 212)
+                self.text("Yeniden doğ     1  Son araç      2  Arkadaş      3  Başlangıç evi",
+                          640, 646, 23, PAPER, 1, .5, maxw=706)
+                return
             self.rect(0, 0, 1280, 720, INK, 198)
             self.text("Yeniden doğ", 640, 220, 44, PAPER, 2, 0.5)
             for j, label in enumerate(
@@ -868,7 +878,9 @@ class UI:
                 self.rect(404, 171, 472 * c["rescue"] / RECOVERY_TIME, 6, MINT)
                 return
             warning = ""
-            if c["flip"]:
+            if c.get("motion") and not c["motion"].get("asleep"):
+                warning = "Aracın durmasını bekle"
+            elif c.get("motion") or c["flip"]:
                 warning = key("reset") + " • Aracı düzelt"
             elif missing(c):
                 warning = NAMES[part(missing(c)[0])] + " eksik"

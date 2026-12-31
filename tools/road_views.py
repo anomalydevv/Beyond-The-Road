@@ -281,6 +281,55 @@ def run(width, root=Path("preview")):
         c = w["cars"]["r4"]
         cfg.update(fov=50)
         view("ilk_durak", world(c, 3.72, 2.3, -3.68), world(c, -.6, .45, 0))
+        w = new_world(44)
+        p = w["people"]["0"] = player("Test")
+        w["items"].clear()
+        w["clock"] = 10.5
+        c = w["cars"]["0"] = vehicle("sedan", 0, 0, -50, True)
+        other = w["cars"]["1"] = vehicle("sedan", 0, 0, -55, True)
+        c.update(speed=48, gear=4, running=True, paint="teal")
+        other.update(a=math.pi/2, paint="goldcan")
+        for car in (c, other):
+            car["rust"] = {s: 0 for s in ("body", *car["parts"])}
+        for i in range(36):
+            sim.tick(w, {})
+            if i == 10:
+                view("darbe", (7.4, 2.65, -55.8), (0, 1.34, -56.8))
+        assert w["moving"] and abs(other["flip"]) > 1.5
+        view("takla", (9.2, 3.4, -63.8), (0, 2.17, -65))
+        w = new_world(44, 2)
+        p = w["people"]["0"] = player("Test")
+        rider = w["people"]["1"] = player("Efe")
+        w.update(clock=10.3, tick=1900)
+        w["items"].clear()
+        cfg.update(fov=34)
+        c = w["cars"]["0"] = vehicle("sedan", 9, 0, -65, True)
+        rider.update(carry=1, gait=0, x=0, z=-65, hold=sim.item(w, "rifle", "sedan", (0, 0, -65)))
+        sim.tick(w, {})
+        view("tutus", (2.27, 1.5, -65.8), (0, 1.21, -65.32))
+        w["items"].clear()
+        c.update(x=0, paint="teal", rust={s: 0 for s in ("body", *c["parts"])})
+        c["open"]["door_0"] = .51
+        rider.update(hold="", carry=0, x=-2.05, z=-65.62, a=math.pi/2, grip=1,
+                     drag_car=("0", "door_0"), hand_side=1)
+        sim.update_grip(w, rider, STEP)
+        view("kavrama", (-2.7, 1.54, -63.44), (-1.79, 1.13, -65.48))
+        c = w["cars"]["0"] = vehicle("bike", 0, 0, -50, True)
+        other = w["cars"]["1"] = vehicle("sedan", 0, 0, -56, True)
+        other.update(a=math.pi/2, paint="goldcan")
+        sim.enter(w, rider, "0")
+        c.update(speed=32, gear=3, running=True, roll=-.38, turn=.12, paint="teal")
+        rider.update(sit=1, x=0, z=-50)
+        view("omuz", (-1.2, 1.64, -51.72), (.25, 1.29, -50.18))
+        for _ in range(19):
+            sim.tick(w, {})
+        assert rider.get("fall") and not rider["car"]
+        x, y, z = (rider[k] for k in ("x", "y", "z"))
+        view("savrulma", (x+5, y+1.9, z+2.4), (x, y+.65, z))
+        del w["people"]["0"]
+        p = rider
+        cfg.update(fov=67)
+        view("dusus", hud=True)
     finally:
         scene.clear()
         ui.close()

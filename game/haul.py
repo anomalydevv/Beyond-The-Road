@@ -2,6 +2,7 @@
 
 from math import atan2, cos, hypot, pi, sin
 
+from .customs import factory_paint
 from .layout import (
     MODELS,
     SLOTS,
@@ -33,7 +34,8 @@ CHROME = 247
 def trailer(seed):
     z = -178.0
     x = road(z, seed) - 12
-    return {"x": x, "y": ground(x, z, seed), "z": z, "a": 0.0, "tow": "", "pitch": 0.0, "spin": 0.0}
+    return {"x": x, "y": ground(x, z, seed), "z": z, "a": 0.0, "tow": "", "pitch": 0.0,
+            "spin": 0.0, "paint": factory_paint()}
 
 
 def transporter(seed):
@@ -268,7 +270,7 @@ def flatbed(towed, enclosed_body=False):
     for side in (-1, 1):
         B(side * 0.584, 1.016, 0.431, 0.115, 0.332, 5.88, BLACK)
         if not enclosed_body:
-            B(side * 1.238, 1.392, 0, 0.071, 0.178, 7.166, 0x287577)
+            B(side * 1.238, 1.392, 0, 0.071, 0.178, 7.166, 0x287577, 254)
             for j in range(-4, 5):
                 B(side * 1.273, 1.376, j * 0.813, 0.034, 0.082, 0.379, IVORY if j % 2 else ORANGE, 250)
                 B(side * 1.221, 1.601, j * 0.82, 0.066, 0.481, 0.074, IRON)
@@ -283,7 +285,7 @@ def flatbed(towed, enclosed_body=False):
     for z in (1.744, 2.869):
         R((-1.119, 0.45, z), (1.119, 0.45, z), 0.084, IRON)
     for h in (1.423, 1.622, 1.821, 2.02):
-        B(0, h, -3.523, 2.391, 0.166, 0.084, 0x286D71)
+        B(0, h, -3.523, 2.391, 0.166, 0.084, 0x286D71, 254)
     R((0, 1.058, KINGPIN), (0, 1.198, KINGPIN), 0.076, SILVER, 10, CHROME)
     B(0, 0.535, 3.438, 2.26, 0.141, 0.131, IRON)
     B(0, 0.554, 3.518, 0.508, 0.134, 0.037, IVORY)
@@ -394,7 +396,7 @@ def cargo_action(w, p, secure):
         return "Aracı sürücü sabitleyebilir"
     area = loading_area(w, w["cars"][driver] if driver else p)
     if not area:
-        return "Beyaz dorsenin arkasına yaklaş"
+        return "Kapalı dorsenin arkasına yaklaş"
     key, t = area
     if t["tow"] and abs(w["cars"][t["tow"]]["speed"]) > 0.1:
         return "Önce çekiciyi durdur"
@@ -459,11 +461,11 @@ def enclosed(towed, loaded):
     B = g.box
     B(0, 1.24, 0.76, BOX_WIDTH - 0.06, 0.18, 8.66, IRON)
     B(0, DECK - 0.02, 0.76, BOX_WIDTH - 0.1, 0.04, 8.66, 0xA17C52, 242)
-    B(0, 2.72, -3.52, BOX_WIDTH - 0.04, 2.78, 0.09, 0xF4F4EF)
-    B(0, 4.115, 0.76, BOX_WIDTH, 0.10, 8.65, 0xF8F7F1)
+    B(0, 2.72, -3.52, BOX_WIDTH - 0.04, 2.78, 0.09, 0xF4F4EF, 254)
+    B(0, 4.115, 0.76, BOX_WIDTH, 0.10, 8.65, 0xF8F7F1, 254)
     for side in (-1, 1):
         x = (BOX_WIDTH / 2 - 0.04) * side
-        B(x, 2.7, 0.76, 0.06, 2.75, 8.6, 0xF5F5F0)
+        B(x, 2.7, 0.76, 0.06, 2.75, 8.6, 0xF5F5F0, 254)
         for j in range(35):
             B(x + side * 0.036, 2.77, -3.45 + j * 0.248, 0.019, 2.46, 0.035, 0xDFE1DF)
         for h in (1.36, 4.05):
@@ -491,7 +493,7 @@ def ramp(opened):
     length = RAMP_LENGTH if opened else 2.72
     for j in range(2):
         x = (j - 0.5) * (CLEAR_HALF + 0.04)
-        g.box(x, 0, length / 2, CLEAR_HALF + 0.03, 0.075, length, 0xEDEDE5)
+        g.box(x, 0, length / 2, CLEAR_HALF + 0.03, 0.075, length, 0xEDEDE5, 254)
         for k in range(20):
             g.box(x, 0.048, (k + 0.5) * length / 20, CLEAR_HALF, 0.026, 0.069, IRON)
         if opened:

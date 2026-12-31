@@ -9,7 +9,7 @@ import pyray as r
 
 from game import network, sim, storage, survival
 from game.interaction import attached, seat_eye
-from game.layout import ROOF, stop
+from game.layout import ROOF, missing, stop
 from game.physics import vehicle
 from main import Game
 
@@ -45,6 +45,14 @@ def run():
         assert g.mode == "tester" and set(g.w["cars"]) == before
         press(r.KEY_K)
         assert g.mode == "game"
+        advance(3)
+        press(r.KEY_K)
+        advance(2)
+        press(r.KEY_ENTER)
+        bike_id, = set(g.w["cars"]) - before
+        bike = g.w["cars"].pop(bike_id)
+        assert g.mode == "game" and bike["model"] == "bike" and bike["paint"]
+        assert not missing(bike) and bike["fuel"] > 0
         advance(3)
         press(r.KEY_TAB)
         assert g.map_open and not g.guide

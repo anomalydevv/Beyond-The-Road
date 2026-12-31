@@ -320,6 +320,8 @@ def bike_transform(c):
     lift = c.get("wheelie", 0.0)
     pitch = c["pitch"] + lift
     roll = c["roll"] + c["flip"]
+    if c.get("motion"):
+        return c["x"], c["y"], c["z"], c["a"], pitch, roll
     axle = height * cos(roll)
     dy = axle * (cos(c["pitch"]) - cos(pitch)) + depth * (sin(pitch) - sin(c["pitch"]))
     dz = axle * (sin(c["pitch"]) - sin(pitch)) + depth * (cos(c["pitch"]) - cos(pitch))
@@ -576,6 +578,14 @@ def panel_center(c, s):
 
 
 def carbox(c):
+    if c.get("motion"):
+        h = cabin(c["model"])[2]
+        width, length = MODELS[c["model"]][1:3]
+        x, _, z = body_point(c, 0, h/2, 0)
+        r, p = c["roll"] + c["flip"], c["pitch"]
+        span = width*abs(cos(r)) + h*abs(sin(r))
+        depth = length*abs(cos(p)) + abs(sin(p))*(width*abs(sin(r)) + h*abs(cos(r)))
+        return x, z, span, depth, c["a"]
     return c["x"], c["z"], *MODELS[c["model"]][1:3], c["a"]
 
 

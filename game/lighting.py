@@ -1,11 +1,13 @@
 """Small forward renderer. All distances and falloff radii are in metres."""
 
+from .actors import BONE_ROWS
+
 VS = """#version 330
 in vec3 vertexPosition;
 in vec4 vertexColor;
 in vec3 vertexNormal;
 in vec2 vertexTexCoord;
-uniform vec4 bones[55];
+uniform vec4 bones[BONE_ROWS];
 out float decay;
 uniform mat4 mvp, matModel;
 out vec4 col;
@@ -16,9 +18,9 @@ void main(){
     vec4 point=vec4(vertexPosition,1);
     mat3 axes=mat3(matModel);
     if(round(vertexColor.a*255.)==230.){
-        decay=bones[54].x;
+        decay=bones[BONE_ROWS-1].x;
         int k=int(vertexTexCoord.x);
-        int i=(k/32)*3, j=(k%32)*3;
+        int i=(k/64)*3, j=(k%64)*3;
         float t=vertexTexCoord.y;
         vec4 x=mix(bones[i],bones[j],t);
         vec4 y=mix(bones[i+1],bones[j+1],t);
@@ -31,13 +33,15 @@ void main(){
     pos=(matModel*point).xyz;
     // Correct normals when a reaching arm stretches on just one axis.
     norm=axes*(vertexNormal/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2])));
+    // Decals store their local ellipse coordinates in the normal attribute.
+    if(round(vertexColor.a*255.)==239.) norm=vertexNormal;
     local=vertexPosition;
     vec3 axis=abs(vertexNormal);
     panelUV=axis.y>.69?local.xz:(axis.x>axis.z?local.zy:local.xy);
     panelUV+=vec2(dot(vertexColor.rgb,vec3(12.1,16.,1.)),vertexColor.r*2.67);
     col=vertexColor;
     if(round(vertexColor.a*255.)==230.) col.a=231./255.;
-}"""
+}""".replace("BONE_ROWS", str(BONE_ROWS))
 
 EROSION = """
 in float decay;
@@ -180,6 +184,7 @@ in vec3 pos, norm;
 in vec2 panelUV;
 out vec4 finalColor;
 uniform vec4 eyeDay, sunFog, sunDir, carPose, carSize, lamps;
+uniform vec4 contactPatch[3];
 uniform vec4 beams[4], pairs[4], pitches;
 uniform vec4 domePos[4], domeRight[4], domeBack[4];
 uniform vec4 centre, keyLight, stopLight, firepit, hazard;
@@ -556,13 +561,22 @@ void main(){
     if((tag==253. && abs(n.y)>.85 && local.y<.05) || tag==249. || tag==248. || tag==236.){
         vec2 rel=pos.xz-carPose.xy;
         vec2 p=vec2(dot(rel,carPose.zw),dot(rel,vec2(-carPose.w,carPose.z)));
-        vec2 edge=abs(p)-carSize.xy;
-        float shadow=1.-smoothstep(-.21,.51,max(edge.x,edge.y));
-        vec2 gap=abs(p)-carSize.xy*vec2(.9,.63);
-        if(carSize.w>.5)gap=vec2(p.x,abs(p.y)-.717);
-        float wheels=1.-smoothstep(.047,.34,length(gap*vec2(1.42,1.)));
-        if(carSize.w>.5 && p.y<0.)wheels*=1.-smoothstep(1.,1.3,carSize.w);
-        light*=1.-max(shadow*.49,wheels*.86);
+        if(carSize.w>.5){
+            float shade=0.;
+            for(int i=0;i<3;i++){
+                vec4 patchData=contactPatch[i];
+                vec2 radius=i==2?vec2(.48,.91):vec2(i==0?.161:.192,.29);
+                vec2 q=(p-patchData.xy)/(radius*(1.+patchData.w*.48));
+                shade=max(shade,patchData.z*(i==2?.53:.78)*exp(-2.5*dot(q,q)));
+            }
+            light*=1.-shade;
+        }else if(carSize.w==0.){
+            vec2 edge=abs(p)-carSize.xy;
+            float shadow=1.-smoothstep(-.21,.51,max(edge.x,edge.y));
+            vec2 gap=abs(p)-carSize.xy*vec2(.9,.63);
+            float wheels=1.-smoothstep(.047,.34,length(gap*vec2(1.42,1.)));
+            light*=1.-max(shadow*.49,wheels*.86);
+        }
         if(carSize.z>.0){
             float rear=length(vec2(abs(p.x)-carSize.x*.76,p.y-carSize.y-.41));
             light+=vec3(.728,.025,.005)*carSize.z*(1.-smoothstep(.0,1.23,rear));

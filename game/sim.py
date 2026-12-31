@@ -3,7 +3,7 @@
 from math import cos, hypot, pi, sin, sqrt
 from random import Random
 
-from . import carry, customs, devices, disasters, haul, survival, weather
+from . import carry, customs, devices, disasters, falls, haul, survival, weather
 from .carry import held_position
 from .carry import release as drop
 from .interaction import (
@@ -122,6 +122,7 @@ def new_world(seed, limit=1, m="truck"):
     }
     for slot, loc in spawn_points(m, seed):
         ident = item(w, slot, m, loc)
+        customs.transfer(w["cars"]["0"], slot, w["items"][ident])
         if slot == "motor":
             w["items"][ident].update(cylinders=4, health=78)
     item(w, "sandpaper", m, (-15.65, 1.02, -8.0))
@@ -166,14 +167,13 @@ def test_supply(w, p, choice):
             if any(hit(x + ux, z + uz, b, radius) for ux, uz in samples for b in nearby_blocks):
                 continue
             c = vehicle(choice, x, ground(x, z, w["seed"]), z, True)
-            if choice == "poyraz":
-                c["rust"] = {s: 0 for s in ("body", *c["parts"])}
+            c["rust"] = {s: 0 for s in ("body", *c["parts"])}
             c.update(a=p["a"], fuel=CAPS["fuel"], coolant=CAPS["coolant"], oil=4.0)
             cid = "test-" + str(w["serial"])
             w["cars"][cid] = c
             w["serial"] += 1
             if mahmut:
-                c.update(paint="bluecan", stickers={"hood": "mahmut"})
+                c.update(stickers={"hood": "mahmut"})
                 return "Mahmut çıkartmalı Poyraz hazır"
             if armed:
                 switch = item(w, "switch", choice, (x, c["y"], z))
@@ -213,6 +213,7 @@ def scatter_parts(w, n, c, rng, wreck):
         key = item(w, slot, c["model"], (x, ground(x, z, w["seed"]), z))
         obj = w["items"][key]
         obj.update(salvage=n, a=rng.uniform(-pi, pi), rust=c["rust"].pop(slot, 1))
+        customs.transfer(c, slot, obj)
         if slot == "motor":
             obj.update(cylinders=c["cylinders"], health=c["health"])
         elif slot.startswith(("wheel", "door")):
@@ -516,7 +517,7 @@ def enter(w, p, i, s=""):
     c = w["cars"][i]
     if c.get("carrier"):
         return tell(p, "Önce aracı dorseden indir")
-    if abs(c["speed"]) > 1 or c["flip"]:
+    if abs(c["speed"]) > 1 or c["flip"] or c.get("motion"):
         return tell(p, "Önce aracı durdur ve düzelt")
     armed = w["items"].get(p["hold"], {}).get("slot") in survival.GUNS
     if p["hold"] and not armed:
@@ -556,7 +557,23 @@ def recipient(w, p):
     return chosen
 
 
+def right_vehicle(w, p, c):
+    if c.get("carrier") or c.get("trailer"):
+        return tell(p, "Önce dorse bağlantısını çöz")
+    if hypot(c["speed"], c["side"], c["rise"]) >= 1 or (c.get("motion") and not c["motion"].get("asleep")):
+        return tell(p, "Aracın durmasını bekle")
+    if c.get("motion") or c["flip"]:
+        c["y"] = ground(c["x"], c["z"], w["seed"])
+    c.pop("motion", None)
+    c.update(flip=0., pitch=0., roll=0., rise=0., side=0., speed=0., travel=[0.]*4)
+    if c["model"] == "bike":
+        c.update(wheelie=0., lift_rate=0., lift_input=0., bank=0.)
+    tell(p, "Araç düzeltildi")
+
+
 def action(w, p, act, value=0):
+    if p.get("fall"):
+        return
     if p.get("dead"):
         if act == "respawn":
             revive(w, p, value)
@@ -647,6 +664,11 @@ def action(w, p, act, value=0):
             return
     if p["car"]:
         c = w["cars"][p["car"]]
+        if act in ("enter", "ignition") and c.get("motion"):
+            if not c["motion"].get("asleep"):
+                return tell(p, "Aracın durmasını bekle")
+            if act == "ignition":
+                return tell(p, "Önce aracı düzelt")
         if act == "drop" and p["hold"]:
             if abs(c["speed"]) > 1:
                 return tell(p, "Silahı bırakmak için dur")
@@ -723,16 +745,14 @@ def action(w, p, act, value=0):
             tell(p, "Farlar açık" if c["lights"] else "Farlar kapalı")
         if act in ("up", "down"):
             shift(c, 1 if act == "up" else -1)
-        if act == "reset" and abs(c["speed"]) < 1:
-            c.update(flip=0.0, pitch=0.0, roll=0.0, tip_time=0.0)
-            if c["model"] == "bike":
-                c.update(wheelie=0.0, lift_rate=0.0)
+        if act == "reset":
+            right_vehicle(w, p, c)
         return
     i = nearest(w, p)
     if act == "jump" and abs(p["vy"]) < 0.001:
         p["vy"] = 4.6
-    if act == "reset" and i and abs(w["cars"][i]["speed"]) < 1:
-        w["cars"][i]["flip"] = 0.0
+    if act == "reset" and i:
+        return right_vehicle(w, p, w["cars"][i])
     if act == "drop":
         obj = w["items"].get(p["hold"])
         if obj and value <= 0:
@@ -975,8 +995,12 @@ def update_grip(w, p, dt):
                     y = waist - 0.143
                 x, z = x + dx, z + dz
             if p["car"]:
+                from .actors import reach
+
                 sx, sy, sz = seat_base(c["model"], p["seat"])
                 target = (x - sx, y - sy + 0.43, z - sz)
+                side = -1 if target[0] < 0 else 1
+                target = reach((side*.198, 1.014, -.036), target, .72)
             else:
                 x, y = rotate(x, y, c["roll"] + c["flip"])
                 y, z = rotate(y, z, c["pitch"])
@@ -1075,6 +1099,8 @@ def pour(w, p, dt, fine=False):
 def die(w, p):
     if p["car"]:
         p["last_car"] = p["car"]
+        if w["cars"][p["car"]].get("motion"):
+            p["crash_until"] = w["tick"] + 180
         if p["seat"] == "seat_0":
             w["cars"][p["car"]]["running"] = False
     p.pop("pour", None)
@@ -1085,9 +1111,12 @@ def die(w, p):
     p.pop("target", None)
 
 
-def landing(w, point, ignore=None):
+def landing(w, point, ignore=None, *, nearby=False):
     x, z = (point["x"], point["z"]) if point else (0, 10.5)
-    for radius in (1.6, 2.4, 4, 6, 9, 12) if point else (0, 1, 2, 4):
+    radii = (1.6, 2.4, 4, 6, 9, 12) if point else (0, 1, 2, 4)
+    if nearby:
+        radii = (.24, .48, .8, 1.2, *radii)
+    for radius in radii:
         for i in range(16):
             angle = i * 0.392699
             u, v = x + radius * cos(angle), z + radius * sin(angle)
@@ -1100,6 +1129,8 @@ def landing(w, point, ignore=None):
 
 
 def teleport(w, p, target):
+    if p.get("fall") or target.get("fall"):
+        raise ValueError("Önce oyuncunun ayağa kalkmasını bekle")
     if p is target or p.get("dead") or target.get("dead"):
         raise ValueError("İki farklı, hayatta olan oyuncu seç")
     spot = landing(w, target, p)
@@ -1145,6 +1176,7 @@ def revive(w, p, choice):
     spot = landing(w, point)
     if not spot:
         return tell(p, "Yer kapalı • Başka bir nokta seç")
+    p.pop("crash_until", None)
     p.update(
         x=spot[0],
         y=spot[1],
@@ -1172,6 +1204,9 @@ def tick(w, inputs, dt=STEP):
         keys = inputs.get(pid, ())
         p["timer"] = max(0, p["timer"] - dt)
         if p.get("dead"):
+            continue
+        if p.get("fall"):
+            falls.advance(w, p, dt)
             continue
         survival.needs(w, p, keys, dt)
         if p.get("pour"):
@@ -1299,6 +1334,7 @@ def tick(w, inputs, dt=STEP):
             and c["temp"] == 25
             and i not in drivers
             and not c["flip"]
+            and not c.get("motion")
             and not c["rise"]
         ):
             continue
@@ -1346,11 +1382,14 @@ def tick(w, inputs, dt=STEP):
             if i in (rider["car"], rider.get("cabin")):
                 rider["total_km"] = rider.get("total_km", 0) + (c["km"] - before)
         for rider, (u, v) in riders:
-            rider["x"], _, rider["z"] = world(c, u, 0, v)
+            if not rider.get("fall"):
+                rider["x"], _, rider["z"] = world(c, u, 0, v)
     survival.enemies(w, dt)
     survival.collect_cash(w)
     carry.welded(w)
     for p in w["people"].values():
+        if p.get("fall"):
+            continue
         if p["car"]:
             c = w["cars"][p["car"]]
             p.update(x=c["x"], y=c["y"], z=c["z"])

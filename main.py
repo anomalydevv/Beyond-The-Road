@@ -12,7 +12,7 @@ from pathlib import Path
 import pyray as r
 
 from game import art, customs, devices, network, storage, survival, weather
-from game.layout import FLUIDS, MODELS, NAMES, dist
+from game.layout import CARS, FLUIDS, MODELS, NAMES, dist
 from game.render import Scene, col
 from game.sim import STEP, new_world, player, test_supply, tick
 from game.ui import (
@@ -153,6 +153,9 @@ class Game:
         self.transfer = None
         self.menu_roster = None
         self.ui.focus = 0
+        if mode == "tester":
+            # Releasing the captured cursor must not select the item under its new position.
+            self.ui.oldmouse = None
         if mode == "game":
             r.disable_cursor()
             self.wait = 2
@@ -335,12 +338,14 @@ class Game:
         events = []
         down = []
         if me["car"]:
-            heading = self.w["cars"][me["car"]]["a"]
+            car = self.w["cars"][me["car"]]
+            heading = car["a"]
             if self.prev_car != me["car"]:
                 self.yaw, self.look = heading, 0
-            else:
+            elif not car.get("motion"):
                 self.yaw += heading - self.prev_heading
-            self.prev_heading = heading
+            if not car.get("motion") or self.prev_car != me["car"]:
+                self.prev_heading = heading
         self.prev_car = me["car"]
         if active and self.wait <= 0:
             if me.get("dead"):
@@ -740,7 +745,8 @@ class Game:
 
     def can_test(self):
         return (self.w["limit"] == 1 and not self.host and not self.client
-                and not self.w["people"][self.pid].get("dead"))
+                and not self.w["people"][self.pid].get("dead")
+                and not self.w["people"][self.pid].get("fall"))
 
     def test_menu(self):
         if not self.can_test() or r.is_key_pressed(r.KEY_K) or r.is_key_pressed(r.KEY_ESCAPE):
@@ -748,7 +754,8 @@ class Game:
             return
         u = self.ui
         u.title("Test menüsü")
-        groups = (("Hazır araçlar", (*MODELS, "rocket_car", "mahmut_car")), ("Boya ve savunma", (*customs.SPRAYS, "seat_0", "rifle")),
+        groups = (("Hazır araçlar", ("bike", *CARS, "rocket_car", "mahmut_car")),
+                  ("Boya ve savunma", (*customs.SPRAYS, "seat_0", "rifle")),
                   ("Çıkartma ve servis", (*customs.DECALS, "motor", "diesel", "oil", "empty_can", "tornado")))
         u.navigation(1 + sum(len(choices) for _, choices in groups))
         for column, (title, choices) in enumerate(groups):
@@ -756,7 +763,9 @@ class Game:
             u.text(title, x, 191, 23, AMBER, 1)
             for row, choice in enumerate(choices):
                 y = 214 + row * 44
-                if choice == "empty_can":
+                if choice == "bike":
+                    name = "Motosiklet • " + MODELS[choice][0]
+                elif choice == "empty_can":
                     name = "Boş bidon"
                 elif choice == "seat_0":
                     name = "Koltuk • Kabin / çatı"

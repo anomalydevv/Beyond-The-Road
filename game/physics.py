@@ -1,12 +1,14 @@
-from math import atan2, hypot, pi, sin, tan
+from itertools import chain
+from math import atan2, cos, hypot, pi, sin, tan
 
-from . import customs, haul, weather
+from . import customs, dynamics, falls, haul, weather
+from .dynamics import dot
+from .mesh import sub
 from .layout import (
     CAPS,
     biome,
     ENGINES,
-    nearby,
-    stop,
+    cabin,
     world,
     FACTORY,
     MODELS,
@@ -31,6 +33,7 @@ def vehicle(model, x, y, z, complete=False):
 
     return {
         "model": model,
+        "paint": customs.factory_paint(),
         "cylinders": FACTORY[model],
         "rust": {},
         "trailer": "",
@@ -47,7 +50,6 @@ def vehicle(model, x, y, z, complete=False):
         "roll": 0.0,
         "pitch": 0.0,
         "flip": 0.0,
-        "tip_time": 0.0,
         "spin": 0.0,
         "gear": 0,
         "rpm": 0.0,
@@ -146,6 +148,30 @@ def step_car(w, c, keys, dt):
     c["pop"] = max(0, c.get("pop", 0) - dt)
     c["slide"] = max(0, c.get("slide", 0) - dt * 1.85)
     trailer = w.get("trailers", {}).get(c.get("trailer", ""))
+    if c["flip"] and not c.get("motion"):
+        # Old saves stored the upside-down height only in the renderer.
+        c["y"] += (cabin(model)[2] + .054) * .5 * (1 - cos(c["flip"]))
+        dynamics.Body(c).write(True)
+    if not trailer and not c.get("motion") and (
+        abs(c["side"]) > 6 or c["rise"] > 3 or c["y"] > ground(x, z, w["seed"]) + .22
+        or bike and (abs(c["roll"]) > .8 or abs(c["pitch"]) > .92)
+    ) and not any(haul.on_ramp(t, c) for t in w.get("trailers", {}).values()):
+        dynamics.Body(c).write(True)
+    if c.get("motion"):
+        if bike and (abs(c["flip"]) > .8 or abs(c["pitch"]) > .92):
+            falls.eject(w, c, max(8, hypot(v, c["side"])), dynamics.Body(c).velocity, overturn=True)
+        if c["motion"].get("asleep"):
+            return
+        c["boost"] = False
+        c["temp"] = max(25, c["temp"] - dt)
+        landing = dynamics.advance(c, dt, w["seed"])
+        if landing:
+            speed, (u, _, j) = landing
+            impact(w, c, speed, -1 if j < -length*.27 else 1 if j > length*.27 else 0, u)
+        blocks = list(obstacles(w, c["z"]))
+        blocks.extend(haul.box(t) for t in w.get("trailers", {}).values() if dist(t, c) < 15)
+        resolve_contacts(w, c, blocks, (c["x"] - x, c["z"] - z))
+        return
     c["handbrake"] = "hand" in keys or c.get("parked", False)
     clutch = c["clutch"] = "run" in keys and "auto" not in keys
     diesel = c.get("diesel", False)
@@ -177,10 +203,17 @@ def step_car(w, c, keys, dt):
         c["running"] = False
     steer = ("right" in keys) - ("left" in keys)
     steering = 0.59 / (1 + 0.039 * moving + 0.0018 * moving * moving)
+    if bike:
+        bank = c.get("bank", 0.)
+        rate = 1.72 if steer and steer*bank >= 0 else 3.65
+        bank += clamp(steer - bank, -rate*dt, rate*dt)
+        c["bank"] = bank if moving > .5 else 0.
+        steering *= .32 + .68*abs(bank)
     c["turn"] += (steer * steering - c["turn"]) * min(1, dt * (5.8 if steer else 8.1))
     if bike and moving < 0.1:
         c["wheelie"] = 0.0
         c["lift_rate"] = 0.0
+        c["lift_input"] = 0.
         c["roll"] *= max(0, 1 - dt * 10)
     if (
         not c["running"]
@@ -334,17 +367,6 @@ def step_car(w, c, keys, dt):
     c["side"] += (-lateral - c["side"] * grip * 8.6) * dt
     side_limit = min(moving * 0.55 + 4 * turbulence, 5.5)
     c["side"] = clamp(c["side"], -side_limit, side_limit)
-    # Tip only if an already tilted chassis is still being loaded on one side.
-    unstable = not bike and abs(c["roll"]) > 0.55 and abs(lateral) > 5.0
-    c["tip_time"] = clamp(c["tip_time"] + dt * (1 if unstable else -3), 0, 0.5)
-    if c["tip_time"] > 0.38 and not c["flip"]:
-        c["flip"] = 0.01
-    if c["flip"]:
-        c["flip"] = min(pi, c["flip"] + dt * 3.5)
-        c["running"] = False
-        v *= 0.94
-        if c["flip"] == pi:
-            v = 0
     # Side acceleration and air pressure act on unlatched doors.
     for slot, t in tuple(c["open"].items()):
         if slot.startswith("door_") and 0.015 < t < 1 and "goal:" + slot not in c["open"]:
@@ -376,7 +398,8 @@ def step_car(w, c, keys, dt):
         spring = 15 * (1240 / mass) ** 0.25
         c["rise"] += ((h - c["y"]) * spring**2 - 1.7 * spring * c["rise"]) * dt
     else:
-        c["rise"] += ((h - c["y"]) * 145 - 19 * c["rise"]) * dt
+        # The road can push the tyres up, but cannot pull them down over a crest.
+        c["rise"] += max(-9.81, (h - c["y"]) * 145 - 19 * c["rise"]) * dt
     c["y"] = max(h - 0.07, c["y"] + dt * c["rise"])
     response = 12 if ramp else 7
     c["pitch"] += (
@@ -389,14 +412,16 @@ def step_car(w, c, keys, dt):
         lift = c.get("wheelie", 0.0)
         enabled = ("duck" in keys and gas and power > 0 and not brake and not hand
                    and not ramp and 2 < v < 47 and not c["flip"])
-        target = (0.68 * clamp((v - 2) / 5, 0, 1) * clamp((47 - v) / 12, 0, 1)
+        lift_input = c["lift_input"] = min(1., c.get("lift_input", 0.) + dt / 1.28) if enabled else 0.
+        target = (0.62 * lift_input * clamp((v - 2) / 5, 0, 1) * clamp((47 - v) / 12, 0, 1)
                   * (1 - min(0.78, abs(lateral) / 12)) * (0.65 if sand else adhesion)) if enabled else 0
-        stiffness = 14 if brake else 8
+        stiffness = 14 if brake else 8.5 if enabled else 5.4
         rate = c.get("lift_rate", 0) + dt * (stiffness**2 * (target - lift) - 1.68 * stiffness * c.get("lift_rate", 0))
         c["wheelie"] = clamp(lift + dt * rate, 0, 0.72)
         c["lift_rate"] = rate if 0 < c["wheelie"] < 0.72 else 0
-        lean = clamp(-atan2(lateral, 9.81) - crosswind * 0.08, -0.78, 0.78)
-        c["roll"] += (lean - c["roll"]) * min(1, dt * 6.8)
+        lean_limit = .52 * abs(c["bank"]) * clamp(moving / 9, 0, 1)
+        lean = clamp(-atan2(lateral, 9.81), -lean_limit, lean_limit) - crosswind*.055
+        c["roll"] += (lean - c["roll"]) * min(1, dt * 10)
     else:
         lean = (atan2(fr + br - fl - bl, width * 1.8) + clamp(lateral * 0.009, -0.21, 0.21)
                 - crosswind * wind_scale * 0.14)
@@ -430,29 +455,13 @@ def step_car(w, c, keys, dt):
                         blocks.append((t["x"] + u, t["z"] + d, 2.49, 4.18, t["a"]))
                 else:
                     blocks.append(haul.box(t))
-        blocks.extend(
-            carbox(o) for o in w["cars"].values() if c is not o and not o.get("carrier") and dist(c, o) < 10
-        )
-        for offset in (-1, 0, 1):
-            qx, qz = rotate(0, offset * (length - width) * 0.5, a)
-            if any(hit(nx + qx, nz + qz, b, width * 0.46) for b in blocks):
-                severity = hypot(v, c["side"])
-                if severity >= 2 and w["tick"] - c.get("blast_tick", -600) > 240:
-                    for n in nearby(nz, w.get("route", 1)):
-                        sx, _, sz, kind = stop(n, w["seed"])
-                        if kind == 0 and any(
-                            hit(nx + qx, nz + qz, (sx + side * 5, sz, 0.84, 0.69, 0), width * 0.46)
-                            for side in (-1, 1)
-                        ):
-                            explode(w, c)
-                            return
-                c["speed"] = -v * 0.145
-                c["side"] = 0.0
-                impact(w, c, severity, offset)
-                return
+        c.update(x=nx, z=nz, a=a, speed=v)
+        if resolve_contacts(w, c, blocks, (dx, dz)):
+            return
     if trailer:
         proposed = dict(c, x=nx, z=nz, a=a)
         if not haul.move(w, trailer, proposed, exclude=c):
+            c.update(x=x, z=z, a=a-yaw*dt)
             c["speed"] = -v * 0.08
             c["side"] = 0.0
             impact(w, c, moving * 0.63, 1)
@@ -463,45 +472,77 @@ def step_car(w, c, keys, dt):
     c["km"] += hypot(dx, dz) / 1000
 
 
-def impact(w, c, speed, end):
-    if speed < 5.8 or c.get("impact", 0) > 0:
+def resolve_contacts(w, c, blocks, travel):
+    box = carbox(c)
+    candidates = ((block, None) for block in blocks)
+    others = ((carbox(o), o) for o in w["cars"].values()
+              if c is not o and not o.get("carrier") and dist(c, o) < 11)
+    for block, other in chain(candidates, others):
+        contact = dynamics.overlap(box, block, travel)
+        if not contact:
+            continue
+        if other and (c.get("motion") or other.get("motion")):
+            if not dynamics.vertical_overlap(c, other):
+                continue
+        if not other and block[2:4] == (.84, .69) and w["tick"] - c.get("blast_tick", -600) > 240:
+            if hypot(c["speed"], c["side"]) >= 2:
+                falls.eject(w, c, hypot(c["speed"], c["side"]), dynamics.Body(c).velocity)
+                explode(w, c)
+                return True
+        vx, vz = contact[1][0], contact[1][2]
+        incoming = dynamics.Body(c).velocity
+        other_velocity = dynamics.Body(other).velocity if other else None
+        speeds = dynamics.collide(c, other, contact)
+        for car, speed, sign, velocity in ((c, speeds[0], -1, incoming), (other, speeds[1], 1, other_velocity)):
+            if car and speed > 0:
+                side, longitudinal = rotate(sign*vx, sign*vz, -car["a"])
+                end = (1 if longitudinal > 0 else -1) if abs(longitudinal) > abs(side) else 0
+                impact(w, car, speed, end, side, velocity)
+        return True
+    return False
+
+
+def impact(w, c, speed, end, hit_side=0, incoming=None):
+    if speed < 5.8:
         return
-    c["impact"] = 0.65
+    falls.eject(w, c, speed, incoming or dynamics.Body(c).velocity)
+    if c.get("impact", 0) > 0:
+        return
+    c.update(impact=.26, shake=.46, kick=clamp(speed*.14, 1, 5))
     for slot in c["parts"]:
         if slot.startswith("door_") and (speed > 18 or c["open"].get(slot, 0) > 0.02):
             c["open"].pop("goal:" + slot, None)
             c["hinges"][slot] = clamp(speed * 0.105, 0, 4)
     c["health"] = max(0, c["health"] - (speed - 5.8) * 0.76)
-    if speed >= 28:
-        for p in w["people"].values():
-            if any(w["cars"].get(p.get(key)) is c for key in ("car", "cabin")):
-                p["fatal"] = True
     if speed < 11:
         return
-    from .interaction import anchor
+    from .interaction import attached
     from .sim import occupied
 
     key = next((i for i, o in w["cars"].items() if o is c), "")
     taken = occupied(w, key) if key else set()
+    i = 0 if hit_side < 0 else 1
     if c["model"] == "bike":
         order = ["lamp_0", "lamp_1", "wheel_0", "radiator"] if end < 0 else ["wheel_1", "battery"]
     elif end < 0:
-        order = ["lamp_0", "lamp_1", "hood", "glass", "radiator", "wheel_0", "battery", "motor"]
+        order = [f"lamp_{i}", f"lamp_{1-i}", "hood", "glass", "radiator", f"wheel_{i}", "battery", "motor"]
     elif end > 0:
         order = ["trunk", "rear", "door_3", "door_2", "wheel_2", "wheel_3"]
     else:
-        i = 0 if c["turn"] < 0 else 1
-        order = [f"door_{i}", f"door_{i + 2}", "glass", f"wheel_{i}", "hood"]
-    count = 1 + int((speed - 11) / 5.2)
+        order = [f"door_{i}", f"door_{i + 2}", "glass", f"wheel_{i}", f"wheel_{i+2}", "hood"]
+    count = 1 + int((speed - 11) / 4.6)
+    if speed > 30:
+        order.extend(s for s in c["parts"] if s not in order and not s.startswith("seat"))
+    body = dynamics.Body(c)
     for j, s in enumerate([s for s in order if s in c["parts"] and s not in taken][:count]):
-        x, _, _ = anchor(c, s)
-        side = 1 if x > 0 or x == 0 and j % 2 else -1
-        vx, vz = rotate(side * (2.5 + 0.054 * speed), -end * speed * 0.153, c["a"])
-        detach(w, c, s, vx, 1.71 + j * 0.36, vz, side * (2.0 + j))
+        arm = sub(attached(c, s), body.center)
+        vx, vy, vz = body.point_velocity(arm)
+        lateral = dot(arm, body.axes[0])
+        side = 1 if lateral > .01 or abs(lateral) <= .01 and j % 2 else -1
+        dx, dz = rotate(side * (2.1 + .05*speed), -end*speed*.12, c["a"])
+        detach(w, c, s, vx+dx, max(.7, vy+1.55+j*.29), vz+dz, side*(2.0+j))
     if missing(c):
         c["running"] = False
-    if c["model"] != "bike" and end == 0 and speed > 33 and abs(c["roll"]) > 0.093:
-        c["flip"] = 0.01
 
 
 def detach(w, c, s, vx, vy, vz, spin):

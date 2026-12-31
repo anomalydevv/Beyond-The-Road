@@ -301,6 +301,7 @@ def snap(w, p, o):
 
 
 def hold_gun(w, p, o):
+    from .actors import reach, weapon_grip
     from .interaction import seat_eye
 
     seated = bool(p["car"])
@@ -310,10 +311,19 @@ def hold_gun(w, p, o):
     else:
         x, y, z = p["x"], p["y"] + p["height"], p["z"]
     kick = max(0, 1 - (w["tick"] - p.get("shot", -100)) * 0.13)
-    length = (0.41 if seated else 0.56) - 0.08 * kick
+    length = (0.395 if seated else 0.49) - 0.052 * kick
     l = p["look"] + 0.075 * kick
-    dx, dz = rotate(0.19 if seated else 0.22, -length * cos(l) - 0.18 * sin(l), p["a"])
-    o.update(x=x + dx, y=y + length * sin(l) - 0.18 * cos(l), z=z + dz, a=p["a"], tilt=l)
+    # Aim from a point below the eyes so the stock clears the cheek under recoil.
+    lateral = .23 if seated else .27
+    depth = -max(.32, length*cos(l) + .085*sin(l))
+    height = length*sin(l) - .085*cos(l) - (.105 if seated else .214)
+    # The support hand limits reach. Move the whole weapon back into its grasp.
+    crouch = clamp((1.65 - p["height"]) / .61, 0, 1)
+    shoulder = (-.163, -.27, -.19) if seated else (-.213, -.54 + .18*crouch, -.17 - .16*crouch)
+    u, v, j = weapon_grip(o["slot"], -1, l)
+    hx, hy, hz = reach(shoulder, (lateral+u, height+v, depth+j), .68)
+    dx, dz = rotate(hx-u, hz-j, p["a"])
+    o.update(x=x + dx, y=y + hy-v, z=z + dz, a=p["a"], tilt=l)
 
 
 def hold(w, p, dt):

@@ -1,5 +1,7 @@
 """Vehicle finishes. A preview and a purchase use the same panel selection."""
 
+from random import choice
+
 from .layout import MODELS, PROFILE, SLOTS, cabin, part
 from .mesh import BLACK, IVORY, SILVER
 
@@ -10,6 +12,12 @@ SPRAYS = {
     "goldcan": 0xF8AF25,
     "blackcan": 0x1E2229,
     "whitecan": 0xECE7D7,
+}
+FINISHES = {
+    **SPRAYS,
+    "copper": 0xC76232, "teal": 0x15ABA6, "plum": 0x803C84, "slate": 0x49677C,
+    "sand": 0xD4B179, "lime": 0x97C635, "wine": 0x8F223C, "silver": 0xA8B5BB,
+    "indigo": 0x47389E, "sky": 0x52B5E0,
 }
 DECALS = {"race": 1, "bolt": 2, "cleaner": 0}
 PHOTOS = ("mahmut", "ismail", "baran", "spor", "ekip", "ibo", "ibo2")
@@ -39,7 +47,13 @@ def projection(model, panel, ratio):
     return span * 0.36, (low + high) / 2, side / (h * ratio), -1 / h
 
 
+def factory_paint():
+    return choice(tuple(FINISHES))
+
+
 def transfer(c, slot, obj):
+    if c.get("paint") and part(slot) in ("door", "hood", "trunk", "rear"):
+        obj["paint"] = c["paint"]
     if photo := c.get("stickers", {}).pop(slot, None):
         obj["sticker"] = photo
 
@@ -106,7 +120,7 @@ def equipment(g, k):
 
 
 def finish(c, door=False):
-    color = SPRAYS.get(c.get("paint"), 0)
+    color = FINISHES.get(c.get("paint"), 0)
     design = DECALS.get(c.get("decal"), 0) if door else 0
     return ((color >> 16) / 255, ((color >> 8) & 255) / 255, (color & 255) / 255, design)
 

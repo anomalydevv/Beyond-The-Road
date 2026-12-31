@@ -1,10 +1,10 @@
-# Dustbound 0.7.0 · Çöl Yolculuğu
+# Dustbound 0.8.0 · Çöl Yolculuğu
 
 Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur ve çöl yoluna çık. Tek başına ya da aynı yerel ağda toplam 2–8 kişi oynayabilirsin.
 
 ## Taşınabilir Windows paketi
 
-[**Dustbound-0.7.0-Okul-Windows.zip**](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.7.0/Dustbound-0.7.0-Okul-Windows.zip) arşivini tamamen çıkarıp **Baslat.cmd** dosyasını aç. 64 bit Windows 10/11, OpenGL 3.3 ve kullanıcı klasörüne yazma izni gerekir. Python ve oyun kitaplıkları `runtime` içinde gelir. Oyun çevrimdışı çalışır. Yeni sürümleri almak için internet gerekir. Düşük donanımda 960 × 540 ve düşük grafik düzeyini seç.
+[**Dustbound-0.8.0-Okul-Windows.zip**](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.8.0/Dustbound-0.8.0-Okul-Windows.zip) arşivini tamamen çıkarıp **Baslat.cmd** dosyasını aç. 64 bit Windows 10/11, OpenGL 3.3 ve kullanıcı klasörüne yazma izni gerekir. Python ve oyun kitaplıkları `runtime` içinde gelir. Oyun çevrimdışı çalışır. Yeni sürümleri almak için internet gerekir. Düşük donanımda 960 × 540 ve düşük grafik düzeyini seç.
 
 [Deneme görüntülerini indir](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.6.0/Dustbound-0.6.0-Galeri.zip). Bu arşiv isteğe bağlıdır. Çıkartmalar oyun paketinde bulunur.
 
@@ -13,7 +13,7 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 - **M** yalnızca oda sahibinde çalışır. Önce taşınacak oyuncuyu, sonra hedefi seç. Hedef olarak kendini veya başka birini seçebilirsin. Eldeki eşya geride kalır. Araç taşınmaz.
 - Garajdan çıkınca sağdaki **MARKET** tezgâhına git. **E** ile aç, elin boşken fotoğrafı seç. **Her dünyada ilk çıkartma bir kez ücretsizdir.** Bu hakkı tüm oyuncular paylaşır. Yeniden katılınca veya kayıt açılınca hak yenilenmez. Hediye satılamaz. Sonrasında Mahmut, İsmail, Baran, Spor, Ekip, İbo ve İbo 2 çıkartmaları 60 TL. Damalı bayrak ve şimşek 45 TL, sökücü 15 TL.
 - Durmuş bir arabanın takılı kaputuna veya kapısının ortasına bak. Önizleme sadece sana görünür. **E** ile uygula veya **G** ile bırak. Her panel ayrı fotoğraf tutar. Yeni fotoğraf o paneldekini değiştirir. Fotoğraf sökülen parçayla taşınır. Damalı bayrak ve şimşek fotoğraf bulunmayan kapılarda görünür. Sprey gövdeyi boyar.
-- **K → Mahmut • Poyraz V12** yalnızca tek oyuncuda hazır mavi arabayı oluşturur. Normal alışveriş her oyuncuya açık.
+- **K → Mahmut • Poyraz V12** yalnızca tek oyuncuda rastgele renkli, çıkartmalı arabayı oluşturur. Normal alışveriş her oyuncuya açık.
 - Eşya taşırken aynı yöne hızla dön. Güç göstergesi sarıya döndüğünde **G** ile bırak. Eşya dönüş yönüne doğru savrulur. Durduğunda güç azalır. **Shift + G** düz fırlatmayı sürdürür.
 
 ## Otomatik güncelleme
@@ -25,12 +25,23 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 - Güncelleyici dosya boyutunu ve GitHub'ın sağladığı SHA-256 değerini karşılaştırır. Bu değer, paketin indirme sırasında değişip değişmediğini kontrol eder. Yeni kopya `%LOCALAPPDATA%\Dustbound\versions` altında ayrı bir klasöre kurulur. Ana menü çizildiğinde güncelleme etkinleşir. Sonraki açılışlarda aynı **Baslat.cmd** dosyasını kullan.
 - Yalnızca klasördeki kopyayı başlatmak ve ağ kontrolünü atlamak için `Baslat.cmd --offline` veya `python main.py --offline` kullanılabilir. Test menüsü sadece tek oyuncuda **K** veya **Esc → Test menüsü** ile açılır. Yerel ağda oda sahibi dahil herkes için kapalıdır. Tek oyuncuda dolu depolu araç ekleyebilir, elin boşken sprey veya çıkartma alabilirsin. Araca bakıp **E** ile uygula. **K** veya **Esc** menüyü kapatır.
 
+## Araç renkleri ve kazalar
+
+[R4 ve gölgesi](preview/r4-golge.png) · [Takla ve kopan parçalar](preview/takla.png) · [Motosikletten düşüş](preview/savrulma.png)
+
+- Yeni araçlar ve dorseler 16 renkten biriyle gelir. Renk kayıtta korunur. Eski araçların boyası değişmez. Kopan kapı ve kaput da rengini taşır.
+- Araçlar çarpışınca kütle, darbe noktası ve birbirlerine göre hızları savrulmayı belirler. Sert darbelerde araç yan yatabilir, birkaç takla atabilir veya tekerleklerinin üzerine düşebilir. Dorse bağlıyken çekici bağlantıyı korur.
+- Motosiklet devrilirse sürücü düşer. Sert çarpışmalarda kabindeki yolcular da savrulabilir. Motosiklette ve çatı koltuğunda daha düşük bir darbe yeterlidir. Karakter düşüş yönüne doğru kollarını uzatır ve dizlerini toplar. Darbe ve yere iniş can götürür. Hayatta kalırsan yavaşladıktan sonra kendiliğinden kalkarsın.
+- Kazada kamera dışarı geçer. Araç durduktan sonra içindeyken veya yanına yürüyerek **T** ile düzelt. Kopan parçaları toplayıp **E** ile yeniden tak.
+- Karakterin [gidonu](preview/omuz.png), [tüfeği](preview/tutus.png) ve [kapı kolunu](preview/kavrama.png) tutarken omuzdan ele kadar nasıl büküldüğünü yakın çekimlerde görebilirsin.
+
 ## Yelkovan R4 ve uzun yol
 
 [İlk benzinlik](preview/ilk_durak.png) · [Ön kaldırma](preview/tek_teker.png) · [Viraj](preview/viraj.png) · [Şalter bağlantısı](preview/kablo.png) · [Sürücü paneli](preview/salter.png)
 
-- Yeni dünyada yaklaşık 420. metredeki ilk benzinlikte, pompaların arasında kırmızı bir R4 var. Ön tekerleği ve aküsü hemen yanında. Parçayı eline al, yuvaya bak ve **E** ile tak. Tek oyuncuda **K → Yelkovan R4** ile tam bir motosiklet de çağırabilirsin.
-- **B** ile bin, **I** ile çalıştır. Manuel viteste **↑** ile birinci vitese geç. **W** ile hızlan, düz giderken **Sol Ctrl** tuşunu basılı tutarak ön kaldır. Tuşu bırakınca ön teker iner, **S** ile frenleyince daha hızlı iner. **A** ve **D** ile viraja yat. **C** kamerayı değiştirir.
+- Tek oyuncuda **K → Motosiklet • Yelkovan R4** ile dolu depolu motosiklet çağır. Yeni dünyada yaklaşık 420. metredeki ilk benzinlikte, pompaların arasında da bir R4 var. Ön tekerleği ve aküsü hemen yanında. Parçayı eline al, yuvaya bak ve **E** ile tak.
+- **B** ile bin, **I** ile çalıştır. Manuel viteste **↑** ile birinci vitese geç. **W** ile hızlan. Küçük düzeltmeler için **A** veya **D** tuşuna dokun. Basılı tuttukça motosiklet hızına bağlı olarak yaklaşık 30 dereceye kadar yatar.
+- Düz giderken gazla birlikte **Sol Ctrl** tuşunu basılı tut. Ön teker yavaşça yükselir. Tuşu bırakınca iner, **S** ile frenleyince daha hızlı iner. **C** kamerayı değiştirir.
 - Yeni rotalarda yapıların yaklaşık %60’ı kaldırıldı. Bazı durakların arası 2,65 km. Eski kayıtlarda daha önce keşfettiğin son durağa kadar yapılar korunur. İlk benzinliği önceden ziyaret ettiysen ilerideki duraklarda R4 arayabilirsin.
 
 ## Evler, yol araçları ve bidonlar
@@ -62,7 +73,7 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 ## Dorse, market ve şalter
 
 - **B** ile inmeden önce dur. Kapın kapalıysa ilk basışta açılır. Açılınca tekrar **B** ile koltuğunun yanından in. Sökük kapıdan doğrudan inebilirsin.
-- Beyaz dorsenin arka yanından **L** ile rampayı aç ve rampanın alt ucundan yukarı yürü. İçeride **G** ile eşya bırakabilirsin. Rampa üzerinde oyuncu varken kapatma ve içeride biri varken araç yükleme engellenir.
+- Kapalı dorsenin arka yanından **L** ile rampayı aç ve rampanın alt ucundan yukarı yürü. İçeride **G** ile eşya bırakabilirsin. Rampa üzerinde oyuncu varken kapatma ve içeride biri varken araç yükleme engellenir.
 - Başlangıç garajında, ilk benzinlikte (yaklaşık 420 m) ve mola tesisinde tezgâha yaklaşıp **E** ile alım satım yap. Her oyuncu 0 TL ile başlar. Satın alınan ürün eline gelir. **G** ile bırakıp yeni bir ürün alabilirsin. Normal zombiler 5 TL, koşucular 10 TL, muhafızlar ve kabile reisleri 20 TL bırakır. Paranın üzerinden geçerek topla. Araçla toplarsan sürücünün hesabına geçer.
 - **V** yüzeye hizalamayı açıp kapatır. Aracın, dorsenin, duvarın veya zeminin yüzeyine bak. Hizalama basitleştirilmiş çarpışma kutularını kullanır. Sağ fare basılıyken yatay ve dikey hareketle döndür. **Z** ile kaynak yap. Serbest modda havada da sabitleyebilirsin.
 - Şalter elindeyken durmuş aracın ön paneline veya sürücü kapısına bakıp **E** ile tak. Kapıyı açman gerekmez. Serbest bir noktaya sabitlemek için **Z** kullan. Şalteri sökmek için elin boşken üzerine bakıp **Z** tuşuna bas.
@@ -134,12 +145,12 @@ Takılı tekerlekler birlikte döner ve ön tekerlekler direksiyonu izler. **F**
 - **Zımpara** ilk garajda sol duvarın ön tarafındaki tezgahta ve yol duraklarında bulunur. Gövdeye veya paslı kapıya, kaputa, bagaj kapağına ya da motora bak. Sol fareyi basılı tut veya **E** ile tek tek sürt. Tam paslı yüzey üç geçişte temizlenir. Zımpara 120 etkili geçişten sonra yırtılır. Bu işlem motor sağlığını değiştirmez.
 - Çekici **8 ileri vitesli**. Yeni oyunda başlangıç garajındaki motor %78 sağlığa sahip bir V4. Çekiciye uygun V8 bulduğunda daha iyi çekiş elde edersin. Yedek motorlar tamirhane, hurdalık ve depolarda çıkabilir. V12 ve V16 nadirdir. Motoru sökmek için kontağı kapat, motor kapağını aç ve motora bakıp **F** tuşuna bas.
 - Sert darbeler çarpma yönüne ve hıza göre parçaları koparır. Düşen parçaları tekrar toplayıp takabilirsin. Tekerleklerde çekici ve otomobil ölçüleri farklıdır. Aynı modelin kapı ve camlarını kullan.
-- Yeni başlangıç için boş bir kayıt yuvası seç. 0.1 kayıtları mevcut araçlarıyla açılır. Önceden ziyaret edilmiş duraklara yeni malzeme eklenmez. Aynı odadaki herkesin 0.7.0 kullanması gerekir.
+- Yeni başlangıç için boş bir kayıt yuvası seç. 0.1 kayıtları mevcut araçlarıyla açılır. Önceden ziyaret edilmiş duraklara yeni malzeme eklenmez. Aynı odadaki herkesin 0.8.0 kullanması gerekir.
 
 ## Hayatta kalma ve taşıma
 
 - **Z** ile elindeki parçayı bulunduğu yere sabitle. Araç veya dorse yakınındaysa parça onunla hareket eder. Boş elle parçaya bakıp **Z** ile sök.
-- Beyaz dorsenin arkasında 6 m boşluk bırak. Yandayken **L** ile rampayı aç. Yolcular insin. Aracı rampayla hizala ve birinci viteste **W** ile içeri sür. Arka tampon da içeri girince **Boşluk** ile dur. **Y** aracı park ettiğin yerde sabitler ve seni rampanın yanına indirir. **L** ile rampayı kapat.
+- Kapalı dorsenin arkasında 6 m boşluk bırak. Yandayken **L** ile rampayı aç. Yolcular insin. Aracı rampayla hizala ve birinci viteste **W** ile içeri sür. Arka tampon da içeri girince **Boşluk** ile dur. **Y** aracı park ettiğin yerde sabitler ve seni rampanın yanına indirir. **L** ile rampayı kapat.
 - İndirmek için çekiciyi durdur. Yaya olarak arkadan **L** ile rampayı aç, **Y** ile bağları çöz ve sürücü koltuğuna geç. **I** ile motoru çalıştır. İleri girdiysen geri viteste rampadan in. Otomatik viteste **S**, düz viteste boştan **↓** ve ardından **W** kullan.
 - **Boşluk** el frenidir. Hızlı giderken direksiyonla birlikte kısa süre kullanarak yanlayabilirsin. Yüksek devirde gazı kesince egzoz patlar. Nadir nitro tüpünü araç yanında E ile tak, gaz verirken N ile kullan. Hararet artınca nitro kesilir.
 - Klinik, yıkık ev ve terk edilmiş bina dahil dokuz durak türü var. Konserve veya sağlık kitini alıp **E** ile kullan. Tabanca, tüfek ve tarayıcı sol tıkla ateş eder. Tarayıcı için basılı tut. Silahların mermisi sınırlıdır. İlk benzinlikte tabanca bulunur.
@@ -202,7 +213,8 @@ Kayıtlar **%USERPROFILE%\Dustbound\worlds.sqlite**, ayarlar **%USERPROFILE%\Dus
 | `game/version.py`, `game/updater.py`, `game/update_window.py` | Sürüm numarası, GitHub denetimi ve videolu yükleyici |
 | `main.py` | Ekranlar, ayarlar, tuşlar ve ana döngü |
 | `game/layout.py`, `game/art.py`, `game/render.py` | Yerleşim, modeller, malzemeler, çevre ve kameralar |
-| `game/sim.py`, `game/physics.py`, `game/interaction.py` | Araç davranışı, çarpışma ve nişan kontrolü |
+| `game/sim.py`, `game/physics.py`, `game/dynamics.py`, `game/interaction.py` | Araç davranışı, çarpışma, takla ve nişan kontrolü |
+| `game/actors.py`, `game/falls.py`, `game/ragdoll.py` | Karakterin yumuşak eklemleri, araçtan savrulma, korunma ve ayağa kalkma |
 | `game/carry.py`, `game/haul.py` | Taşıma, yük ve dorse bağlantısı |
 | `game/lighting.py`, `game/vehicles.py`, `game/landscape.py`, `game/workshop.py` | Işık, pas, araç, çevre ve tamirhane |
 | `tools/mannequin.py`, `assets/Mannequin.blend`, `assets/mannequin.json`, `game/actors.py` | Beyaz karakterin Blender kaynağı ve oyun parçaları. Blender zaman çizelgesinde 1. kare referans pozu, 16 yürüyüş, 76 oturma, 101 kavrama, 126 uzanma |

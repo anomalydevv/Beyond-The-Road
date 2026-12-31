@@ -1,9 +1,10 @@
-"""Short-lived, position-based zombie physics in the victim's local frame."""
+"""Joint constraints, protective reflexes and loose bodies in a local frame."""
 
 from math import cos, hypot, sin
 
 from .actors import axes, bone, mix, pose
-from .layout import ground, rotate
+from .dynamics import add, dot
+from .layout import clamp, ground, rotate
 from .mesh import sub, unit
 
 LIFETIME = 60 * 55
@@ -83,6 +84,44 @@ def constrain(a, b, length, weight=0.5):
             a[i] += v * correction * weight
 
 
+def reflex(nodes, velocity, clearance, age, dt):
+    """Reach along the fall, tuck the knees, then soften the arms on contact."""
+    _, basis = frame(nodes)
+    speed = max(1., hypot(velocity[0], velocity[2]))
+    dx, dz = velocity[0]/speed, velocity[2]/speed
+    strength = clamp(1-age/1.1, 0, 1)
+    brace = clamp(1-clearance/.85, 0, 1)
+    for side, i in ((-1, 3), (1, 7)):
+        shoulder = offset(nodes[1], basis, side*.248)
+        hand = (shoulder[0]+.38*dx+side*.14, shoulder[1]+.13-.57*brace, shoulder[2]+.38*dz)
+        nodes[i+3][:] = mix(nodes[i+3], hand, dt*strength*(4+5*brace))
+        knee = offset(nodes[0], basis, side*.17, -.1, -.15)
+        nodes[i][:] = mix(nodes[i], knee, dt*strength*4)
+        ankle = offset(nodes[0], basis, side*.19, -.32, .015)
+        nodes[i+1][:] = mix(nodes[i+1], ankle, dt*strength*3)
+
+
+def constrain_pose(nodes):
+    for i, j, length in LINKS:
+        if j < len(nodes):
+            constrain(nodes[i], nodes[j], length)
+    _, basis = frame(nodes)
+    up = tuple(row[1] for row in basis)
+    for side, i in ((-1, 3), (1, 7)):
+        hip = offset(nodes[0], basis, side*.165, .04)
+        shoulder = offset(nodes[1], basis, side*.248)
+        # Keep folded legs below the pelvis in the body's frame, even upside down.
+        for joint, limit in ((nodes[i], .015), (nodes[i+1], -.145)):
+            excess = dot(sub(joint, hip), up) - limit
+            if excess > 0:
+                joint[:] = add(joint, up, -excess)
+        constrain(hip, nodes[i], .22, 0)
+        constrain(shoulder, nodes[i+2], .34, 0)
+        for joint in (nodes[i+2], nodes[i+3]):
+            if hypot(*sub(joint, nodes[2])) < .38:
+                constrain(nodes[2], joint, .38, 0)
+
+
 def advance(w):
     bodies = w.get("bodies", {})
     for key, body in list(bodies.items()):
@@ -97,6 +136,7 @@ def advance(w):
         if age % 2 or not age:
             continue
         nodes = body["nodes"]
+        hip_velocity = tuple(d*30 for d in sub(nodes[0], body["prev"][0]))
         floors = []
         for p, last, r in zip(nodes, body["prev"], RADII):
             for axis in range(3):
@@ -106,13 +146,10 @@ def advance(w):
             p[1] -= 9.81 / 900
             x, z = rotate(p[0], p[2], body["a"])
             floors.append(ground(body["x"] + x, body["z"] + z, w["seed"]) - body["y"] + r)
+        if age < 45:
+            reflex(nodes, hip_velocity, nodes[0][1]-floors[0], age/40, 1/30)
         for _ in range(4):
-            for i, j, length in LINKS:
-                constrain(nodes[i], nodes[j], length)
-            _, basis = frame(nodes)
-            for side, i in ((-1, 3), (1, 7)):
-                constrain(offset(nodes[0], basis, 0.165 * side, 0.04), nodes[i], 0.22, 0)
-                constrain(offset(nodes[1], basis, 0.248 * side), nodes[i + 2], 0.34, 0)
+            constrain_pose(nodes)
             for p, h in zip(nodes, floors):
                 p[1] = max(h, p[1])
         for p, last, h in zip(nodes, body["prev"], floors):

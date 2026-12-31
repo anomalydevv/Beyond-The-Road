@@ -80,9 +80,7 @@ def seat_eye(c, seat, look=0):
     # Lean away from the headrest when looking down at the centre console.
     if seat != ROOF:
         sz += 0.096 - 0.16 * clamp((-look - 0.35) / 0.45, 0, 1)
-    sx, sy = rotate(sx, sy + 0.873, c["roll"])
-    sy, sz = rotate(sy, sz, c["pitch"])
-    return world(c, sx, sy, sz)
+    return body_point(c, sx, sy + .873, sz)
 
 
 def cabin_target(c, p):
