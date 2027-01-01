@@ -6,6 +6,8 @@ from math import atan2, cos, hypot, sin
 from .layout import MODELS, bike_transform, cabin, ground, rotate
 from .mesh import cross, sub, unit
 
+BIKE_IMPACT = 10.5
+BIKE_TIP = 1.05
 UP = (0, 1, 0)
 ZERO = (0, 0, 0)
 
@@ -120,7 +122,7 @@ class Body:
                     continue
                 if closing > peak[0]:
                     peak = closing, local
-                bounce = .18 if closing > 1.5 and not iteration else 0
+                bounce = (.04 if self.car["model"] == "bike" else .18) if closing > 1.5 and not iteration else 0
                 force = (1+bounce)*closing/self.compliance(arm, normal)
                 self.impulse(arm, normal, force)
                 velocity = self.point_velocity(arm)
@@ -137,7 +139,7 @@ class Body:
             right, up, back = self.axes
             x, y, z = add(self.center, up, -self.hub)
             roll = atan2(right[1], up[1])
-            tipped = abs(roll) > .8
+            tipped = abs(roll) > (BIKE_TIP if car["model"] == "bike" else .8)
             car.update(x=x, y=y, z=z, a=atan2(-back[0], back[2]),
                        pitch=atan2(-back[1], hypot(back[0], back[2])),
                        flip=roll if tipped else 0., roll=0. if tipped else roll, travel=[0.]*4,
@@ -247,8 +249,8 @@ def collide(car, other, contact):
         opposite = sub((x, y, z), b.center)
         relative = sub(relative, b.point_velocity(opposite))
     closing = max(0, -dot(relative, normal))
-    free_a = bool(car.get("motion") or closing*share > 7 and not car.get("trailer"))
-    free_b = b and (other.get("motion") or closing*(1-share) > 7 and not other.get("trailer"))
+    free_a = bool(car.get("motion") or closing*share > (BIKE_IMPACT if car["model"] == "bike" else 7) and not car.get("trailer"))
+    free_b = b and (other.get("motion") or closing*(1-share) > (BIKE_IMPACT if other["model"] == "bike" else 7) and not other.get("trailer"))
     inverse = a.compliance(arm, normal) if free_a else 1/a.mass
     if b:
         inverse += b.compliance(opposite, normal) if free_b else 1/b.mass

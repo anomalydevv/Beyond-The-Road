@@ -25,6 +25,7 @@ from .version import VERSION
 
 REPO = "anomalydevv/Beyond-The-Road"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
+MIRROR = f"https://github.com/{REPO}/releases/latest/download/Dustbound-update.json"
 DOWNLOAD = f"https://github.com/{REPO}/releases/download"
 BASE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Dustbound" / "versions"
 MAX_ARCHIVE = 160 * 1024 * 1024
@@ -37,6 +38,9 @@ REQUIRED = {
     "main.py",
     "runtime/python.exe",
     "game/version.py",
+    "game/network.py",
+    "game/sim.py",
+    "game/physics.py",
     "game/ui.py",
     "game/updater.py",
     "game/update_window.py",
@@ -47,6 +51,10 @@ INSTALL_ERRORS = (*NETWORK_ERRORS, BadZipFile, ZlibError, EOFError, NotImplement
 
 
 class UpdateError(ValueError):
+    pass
+
+
+class IncompleteDownload(UpdateError):
     pass
 
 
@@ -140,14 +148,22 @@ def parse_release(data, current):
 
 
 def latest(current=VERSION):
+    # Shared networks can exhaust the public GitHub API quota. The release
+    # also carries a small manifest with the same, strictly validated fields.
     try:
-        with fetch(LATEST, 3) as response:
+        with fetch(LATEST, 4) as response:
             raw = response.read(512 * 1024 + 1)
-    except HTTPError as exc:
-        exc.close()
-        if exc.code == 404:
-            return None
-        raise
+    except (OSError, HTTPException) as exc:
+        if isinstance(exc, HTTPError):
+            exc.close()
+        try:
+            with fetch(MIRROR, 4) as response:
+                raw = response.read(512 * 1024 + 1)
+        except HTTPError as fallback:
+            fallback.close()
+            if fallback.code == 404 and isinstance(exc, HTTPError) and exc.code == 404:
+                return None
+            raise
     if len(raw) > 512 * 1024:
         raise UpdateError("Sürüm bilgisi çok büyük.")
     return parse_release(json.loads(raw), current)
@@ -167,7 +183,7 @@ def check(current=VERSION):
 
     Thread(target=worker, daemon=True).start()
     try:
-        return result.get(timeout=3.5)
+        return result.get(timeout=8.5)
     except Empty:
         return None, "Bağlantı yavaş. Mevcut sürüm açıldı."
 
@@ -197,7 +213,9 @@ def download(release, target, report, cancel):
                 f"{total / 1e6:.1f} / {release.size / 1e6:.1f} MB    •    {total / 1e6 / elapsed:.1f} MB/sn"
             )
             report(Progress("Paket indiriliyor", 0.83 * total / release.size, detail))
-    if total != release.size or sha.hexdigest() != release.digest:
+    if total != release.size:
+        raise IncompleteDownload("İndirme yarıda kesildi.")
+    if sha.hexdigest() != release.digest:
         raise UpdateError("İndirilen paket doğrulanamadı.")
 
 
@@ -241,7 +259,21 @@ def install(release, report, cancel):
         ensure_active(cancel)
         if shutil.disk_usage(BASE).free < release.size:
             raise UpdateError("İndirme için diskte yer yok.")
-        download(release, package, report, cancel)
+        for attempt in range(2):
+            try:
+                download(release, package, report, cancel)
+                break
+            except (TimeoutError, ConnectionError, HTTPException, HTTPError, IncompleteDownload) as exc:
+                if isinstance(exc, HTTPError):
+                    exc.close()
+                    if exc.code not in (408, 429, 500, 502, 503, 504):
+                        raise
+                if attempt:
+                    raise
+                package.unlink(missing_ok=True)
+                report(Progress("Bağlantı kesildi", 0, "İndirme yeniden deneniyor"))
+                if cancel.wait(1):
+                    raise Cancelled
         ensure_active(cancel)
         report(Progress("Dosyalar doğrulanıyor", 0.84, "İndirme tamamlandı"))
         game = directory / "game-build"
@@ -314,16 +346,17 @@ def start(folder, first=False):
 def launch():
     if os.name != "nt":
         return False, ""
+    launch_error = ""
     saved = installed()
     if saved:
         try:
             start(saved)
             return True, ""
         except OSError:
-            return False, "Kurulu güncelleme açılamadı. Yerel sürüm açıldı."
+            launch_error = "Kurulu güncelleme açılamadı. Yerel sürüm açıldı."
     release, message = check()
     if release is None:
-        return False, message
+        return False, launch_error or message
     from .update_window import show
 
     return show(release)

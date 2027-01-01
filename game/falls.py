@@ -7,7 +7,7 @@ from .actors import mix, pose, rider_pose
 from .layout import MODELS, PROFILE, ROOF, body_point, cabin, carbox, clamp, dist, ground, hit, obstacles, rotate, seat_base
 from .mesh import sub
 
-BIKE_HIT = 7.5
+EXPOSED_HIT = 7.5
 CAR_HIT = 18.5
 STAND_TIME = .78
 
@@ -30,7 +30,8 @@ def eject(w, car, severity, incoming, overturn=False):
         if not key or w["cars"].get(key) is not car or p.get("fall") or p.get("dead"):
             continue
         exposed = bike or p["seat"] == ROOF or not p["car"]
-        if not overturn and severity < (BIKE_HIT if exposed else CAR_HIT):
+        threshold = dynamics.BIKE_IMPACT if bike else EXPOSED_HIT if exposed else CAR_HIT
+        if not overturn and severity < threshold:
             continue
         if bike:
             base = (0, 0, 0)
@@ -78,10 +79,16 @@ def eject(w, car, severity, incoming, overturn=False):
             previous.append([x-lateral*factor/60, y-lift/60, z-depth*factor/60])
         if p["seat"] == "seat_0":
             car.update(running=False, boost=False, throttle=False)
-            if bike and not overturn and car.get("motion"):
-                # The rider pushing off one side also unbalances the bike.
+            if bike:
+                # Scraping the frame dissipates energy before the next ground impulse.
                 body = dynamics.Body(car)
-                body.omega = dynamics.add(body.omega, body.axes[2], side*1.55)
+                vx, vy, vz = body.velocity
+                scale = min(1., 8 / max(.01, hypot(vx, vz)))
+                body.velocity = vx * scale, min(vy, 2.), vz * scale
+                if not overturn:
+                    body.omega = dynamics.add(body.omega, body.axes[2], side * 1.55)
+                spin = max(1., hypot(*body.omega) / 5)
+                body.omega = tuple(v / spin for v in body.omega)
                 body.write(True)
         carry.release(w, p)
         p.pop("target", None)

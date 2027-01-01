@@ -1,5 +1,6 @@
 """LAN protocol. Only the host mutates the shared simulation."""
 
+import base64
 import hmac
 import ipaddress
 import json
@@ -7,7 +8,11 @@ import math
 import secrets
 import select
 import socket
+import ssl
 import time
+import zlib
+
+from . import online as internet
 
 from .folderlink import Room
 from .sim import action, dist, player, remove_player, teleport
@@ -134,7 +139,7 @@ class Peer:
             try:
                 n = self.s.send(self.pending)
                 del self.pending[:n]
-            except BlockingIOError:
+            except (BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
                 pass
 
     def read(self, limit):
@@ -145,7 +150,7 @@ class Peer:
                 raise ConnectionError("Bağlantı kapandı")
             self.buf.extend(data)
             self.last = time.monotonic()
-        except BlockingIOError:
+        except (BlockingIOError, ssl.SSLWantReadError, ssl.SSLWantWriteError):
             if time.monotonic() - self.last > 12:
                 raise TimeoutError("Bağlantı zaman aşımı")
         if len(self.buf) > limit:
@@ -320,8 +325,14 @@ class Host:
 
 
 class Client:
-    def __init__(self, ip, nick, code, port=PORT, *, folder=None, title=""):
-        if folder is None and not lan(ip):
+    def __init__(self, ip, nick, code, port=PORT, *, folder=None, title="", online=False, create=0):
+        self.online = online
+        self.secured = False
+        if online:
+            ip, port = internet.ADDRESS, internet.PORT
+            self.title = name(title)
+            self.create = create
+        elif folder is None and not lan(ip):
             raise ValueError("Yerel IPv4 adresi gir")
         self.nick = player_name(nick)
         self.code = code
@@ -352,7 +363,26 @@ class Client:
             if not ok:
                 return
             self.connected = True
+        if self.online and not self.secured:
+            if not isinstance(q.s, ssl.SSLSocket):
+                q.s = internet.secure(q.s)
+            try:
+                q.s.do_handshake()
+            except (ssl.SSLWantReadError, ssl.SSLWantWriteError):
+                return
+            self.secured = True
+            q.send({"protocol": PROTOCOL, "room": self.title, "create": self.create,
+                    "name": self.nick, "code": self.code})
         for m in q.read(1500000):
+            if self.online and "packed" in m:
+                decoder = zlib.decompressobj()
+                try:
+                    raw = decoder.decompress(base64.b64decode(m["packed"], validate=True), 1500000)
+                except zlib.error as exc:
+                    raise ValueError("Oda verisi bozuk") from exc
+                if not decoder.eof:
+                    raise ValueError("Oda verisi eksik veya çok büyük")
+                m = {"state": json.loads(raw)}
             if "error" in m:
                 raise ConnectionError(str(m["error"])[:60])
             if "nonce" in m:
@@ -369,17 +399,20 @@ class Client:
                         for i, o in new[group].items():
                             old = self.state[group].get(i)
                             if old and dist(old, o) < 5:
-                                self.tween[group, i] = [old[k] - o[k] for k in ("x", "y", "z")]
+                                delta = [old[k] - o[k] for k in ("x", "y", "z")]
+                                if self.online and group in ("cars", "trailers") and "a" in old and "a" in o:
+                                    delta.append(math.remainder(old["a"] - o["a"], math.tau))
+                                self.tween[group, i] = delta
                 self.since = now
                 self.state = new
         if cmd and self.pid:
             self.events.extend(cmd[3])
             flow = "flow" in cmd[2]
-            if now >= self.next or self.events or flow != self.flow:
+            if now >= self.next or (not self.online and (self.events or flow != self.flow)):
                 q.send({"input": [*cmd[:3], self.events[:16]]})
                 self.flow = flow
-                self.events.clear()
-                self.next = now + (0.06 if self.room else 0.03)
+                del self.events[:16]
+                self.next = now + (1 / 60 if self.online else 0.06 if self.room else 0.03)
         q.flush()
 
     def view(self):
@@ -391,7 +424,7 @@ class Client:
             v[g] = v[g].copy()
         for (g, i), delta in self.tween.items():
             obj = v[g][i].copy()
-            for k, d in zip(("x", "y", "z"), delta):
+            for k, d in zip(("x", "y", "z", "a"), delta):
                 obj[k] += t * d
             v[g][i] = obj
         return v

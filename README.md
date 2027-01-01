@@ -1,16 +1,18 @@
-# Dustbound 0.8.0 · Çöl Yolculuğu
+# Dustbound 0.9.1 · Çöl Yolculuğu
 
-Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur ve çöl yoluna çık. Tek başına ya da aynı yerel ağda toplam 2–8 kişi oynayabilirsin.
+Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur ve çöl yoluna çık. Tek başına ya da internet veya yerel ağ üzerinden toplam 2–8 kişi oynayabilirsin.
 
 ## Taşınabilir Windows paketi
 
-[**Dustbound-0.8.0-Okul-Windows.zip**](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.8.0/Dustbound-0.8.0-Okul-Windows.zip) arşivini tamamen çıkarıp **Baslat.cmd** dosyasını aç. 64 bit Windows 10/11, OpenGL 3.3 ve kullanıcı klasörüne yazma izni gerekir. Python ve oyun kitaplıkları `runtime` içinde gelir. Oyun çevrimdışı çalışır. Yeni sürümleri almak için internet gerekir. Düşük donanımda 960 × 540 ve düşük grafik düzeyini seç.
+[**Dustbound-0.9.1.exe**](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.9.1/Dustbound-0.9.1.exe) dosyasını aç. İlk çalıştırmada oyun ve kendi Python ortamı kullanıcı klasörüne otomatik çıkarılır. ZIP sürümünde [**Dustbound-0.9.1-Okul-Windows.zip**](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.9.1/Dustbound-0.9.1-Okul-Windows.zip) arşivini tamamen çıkarıp **Baslat.cmd** dosyasını aç. 64 bit Windows 10/11, OpenGL 3.3 ve kullanıcı klasörüne yazma izni gerekir. Python ve oyun kitaplıkları `runtime` içinde gelir. Oyun çevrimdışı çalışır. Yeni sürümleri almak için internet gerekir. Düşük donanımda 960 × 540 ve düşük grafik düzeyini seç.
 
 [Deneme görüntülerini indir](https://github.com/anomalydevv/Beyond-The-Road/releases/download/v0.6.0/Dustbound-0.6.0-Galeri.zip). Bu arşiv isteğe bağlıdır. Çıkartmalar oyun paketinde bulunur.
 
-**Yerel ağ** ekranında herkes farklı bir ad ve aynı oyun paketini kullansın. **Bağlantı** düğmesiyle doğrudan IP, ortak klasör veya oda listesi seçilir. Odayı açan kişi kapasiteyi seçip **Yeni oda aç** der. Okulda mevcut bir yazılabilir paylaşım varsa aşağıdaki ortak klasör adımlarını izleyin.
+**İnternet odası** için **Çok oyunculu → Bağlantı** düğmesine İnternet görünene kadar bas. Farklı oyuncu adları kullanın. Oda adını, kapasiteyi ve istersen bir oda şifresi belirleyip **Yeni oda aç** seç. Arkadaşların aynı oda adını ve şifreyi girip **Katıl** seçsin. IP girmeye gerek yok. Oyun sunucusuna TCP 41739 üzerinden bağlanılır. Odayı açan kişi ayrılabilir. En az bir kişi içerideyken aynı adla dönebilirsin. İnternet odasında kalıcı kayıt yoktur. Son kişi ayrıldığında veya sunucu yeniden başladığında dünya silinir.
 
-- **M** yalnızca oda sahibinde çalışır. Önce taşınacak oyuncuyu, sonra hedefi seç. Hedef olarak kendini veya başka birini seçebilirsin. Eldeki eşya geride kalır. Araç taşınmaz.
+**Yerel ağ** için **Çok oyunculu** ekranında herkes farklı bir ad ve aynı oyun paketini kullansın. **Bağlantı** düğmesiyle doğrudan IP, ortak klasör veya oda listesi seçilir. Odayı açan kişi kapasiteyi seçip **Yeni oda aç** der. Okulda mevcut bir yazılabilir paylaşım varsa aşağıdaki ortak klasör adımlarını izleyin.
+
+- **M** yalnızca yerel ağda oda sahibinde çalışır. Önce taşınacak oyuncuyu, sonra hedefi seç. Hedef olarak kendini veya başka birini seçebilirsin. Eldeki eşya geride kalır. Araç taşınmaz.
 - Garajdan çıkınca sağdaki **MARKET** tezgâhına git. **E** ile aç, elin boşken fotoğrafı seç. **Her dünyada ilk çıkartma bir kez ücretsizdir.** Bu hakkı tüm oyuncular paylaşır. Yeniden katılınca veya kayıt açılınca hak yenilenmez. Hediye satılamaz. Sonrasında Mahmut, İsmail, Baran, Spor, Ekip, İbo ve İbo 2 çıkartmaları 60 TL. Damalı bayrak ve şimşek 45 TL, sökücü 15 TL.
 - Durmuş bir arabanın takılı kaputuna veya kapısının ortasına bak. Önizleme sadece sana görünür. **E** ile uygula veya **G** ile bırak. Her panel ayrı fotoğraf tutar. Yeni fotoğraf o paneldekini değiştirir. Fotoğraf sökülen parçayla taşınır. Damalı bayrak ve şimşek fotoğraf bulunmayan kapılarda görünür. Sprey gövdeyi boyar.
 - **K → Mahmut • Poyraz V12** yalnızca tek oyuncuda rastgele renkli, çıkartmalı arabayı oluşturur. Normal alışveriş her oyuncuya açık.
@@ -22,7 +24,7 @@ Beyaz mermerli tamirhanede dorsesiz Bozkır 630 çekicini topla, depoyu doldur v
 
 - Windows'ta her açılışta [GitHub sürümleri](https://github.com/anomalydevv/Beyond-The-Road/releases) kontrol edilir. Yalnızca daha yeni kararlı sürümün Windows paketi indirilir. Geliştirme dalındaki değişiklikler ve ön sürümler kurulmaz.
 - Yeni bir paket varsa videolu Raylib penceresinde indirme miktarı, hız ve kurulum aşaması görünür. **Esc** ile bu kez kullandığın sürümü açabilirsin. Hata durumunda **Enter** yeniden dener. İnternet yoksa oyun kurulu sürümle devam eder.
-- Güncelleyici dosya boyutunu ve GitHub'ın sağladığı SHA-256 değerini karşılaştırır. Bu değer, paketin indirme sırasında değişip değişmediğini kontrol eder. Yeni kopya `%LOCALAPPDATA%\Dustbound\versions` altında ayrı bir klasöre kurulur. Ana menü çizildiğinde güncelleme etkinleşir. Sonraki açılışlarda aynı **Baslat.cmd** dosyasını kullan.
+- Güncelleyici dosya boyutunu ve yayında belirtilen SHA-256 değerini karşılaştırır. Bu değer, paketin indirme sırasında değişip değişmediğini kontrol eder. Yeni kopya `%LOCALAPPDATA%\Dustbound\versions` altında ayrı bir klasöre kurulur. Ana menü çizildiğinde güncelleme etkinleşir. Sonraki açılışlarda aynı EXE dosyasını veya **Baslat.cmd** dosyasını kullan. GitHub sorgu sınırına ulaşılırsa oyun sürüm bilgisini doğrudan yayın ekinden alır. İndirme kesilirse bir kez otomatik yeniden dener.
 - Yalnızca klasördeki kopyayı başlatmak ve ağ kontrolünü atlamak için `Baslat.cmd --offline` veya `python main.py --offline` kullanılabilir. Test menüsü sadece tek oyuncuda **K** veya **Esc → Test menüsü** ile açılır. Yerel ağda oda sahibi dahil herkes için kapalıdır. Tek oyuncuda dolu depolu araç ekleyebilir, elin boşken sprey veya çıkartma alabilirsin. Araca bakıp **E** ile uygula. **K** veya **Esc** menüyü kapatır.
 
 ## Araç renkleri ve kazalar
@@ -145,7 +147,7 @@ Takılı tekerlekler birlikte döner ve ön tekerlekler direksiyonu izler. **F**
 - **Zımpara** ilk garajda sol duvarın ön tarafındaki tezgahta ve yol duraklarında bulunur. Gövdeye veya paslı kapıya, kaputa, bagaj kapağına ya da motora bak. Sol fareyi basılı tut veya **E** ile tek tek sürt. Tam paslı yüzey üç geçişte temizlenir. Zımpara 120 etkili geçişten sonra yırtılır. Bu işlem motor sağlığını değiştirmez.
 - Çekici **8 ileri vitesli**. Yeni oyunda başlangıç garajındaki motor %78 sağlığa sahip bir V4. Çekiciye uygun V8 bulduğunda daha iyi çekiş elde edersin. Yedek motorlar tamirhane, hurdalık ve depolarda çıkabilir. V12 ve V16 nadirdir. Motoru sökmek için kontağı kapat, motor kapağını aç ve motora bakıp **F** tuşuna bas.
 - Sert darbeler çarpma yönüne ve hıza göre parçaları koparır. Düşen parçaları tekrar toplayıp takabilirsin. Tekerleklerde çekici ve otomobil ölçüleri farklıdır. Aynı modelin kapı ve camlarını kullan.
-- Yeni başlangıç için boş bir kayıt yuvası seç. 0.1 kayıtları mevcut araçlarıyla açılır. Önceden ziyaret edilmiş duraklara yeni malzeme eklenmez. Aynı odadaki herkesin 0.8.0 kullanması gerekir.
+- Yeni başlangıç için boş bir kayıt yuvası seç. 0.1 kayıtları mevcut araçlarıyla açılır. Önceden ziyaret edilmiş duraklara yeni malzeme eklenmez. Aynı odadaki herkesin 0.9.1 kullanması gerekir.
 
 ## Hayatta kalma ve taşıma
 
@@ -184,17 +186,17 @@ Manuel viteste debriyajı oyun yönetir. Geri gitmek için dur, ↓ ile boştan 
 
 ## Arkadaşlarla oynamak
 
-**Yerel ağ → Kayıttan oda aç** ile kayıtlı dünyanı seç. Oyuncu adını girip **Odayı aç** düğmesine bas. Dolu bir ağ yuvası eski dünyayı yeniden açar. Eski sürümde otomatik bir ad kullandıysan ad girişinin altındaki önceki adını aynen yaz. Arkadaşların güncel oyunla ve kayıtlı adlarıyla yeniden katılabilir.
+**Çok oyunculu → Kayıttan oda aç** ile kayıtlı dünyanı seç. Oyuncu adını girip **Odayı aç** düğmesine bas. Dolu bir ağ yuvası eski dünyayı yeniden açar. Eski sürümde otomatik bir ad kullandıysan ad girişinin altındaki önceki adını aynen yaz. Arkadaşların güncel oyunla ve kayıtlı adlarıyla yeniden katılabilir.
 
 **Kayıtlar → Ağda aç** ile tek oyunculu kaydı boş bir yuvaya kopyala. Oda kapasitesini ve istersen şifreyi seçip **Odayı aç** düğmesine bas. İlk kayıt korunur.
 
-- **Yerel ağ** menüsünden farklı oyuncu adları seçin. Oda açmak veya katılmak için ad zorunludur. İlk girişte yazdığın adı oyun hatırlar. Oturumu açacak kişi oda adını, kapasiteyi ve isteğe bağlı şifreyi belirleyip **Yeni oda aç** seçeneğini kullanır. Sunucu sahibi de kapasiteye dahildir. Tüm yeni odalar sekiz koltuklu Bozkır 630 çekiciyle başlar.
+- **Çok oyunculu** menüsünden farklı oyuncu adları seçin. Oda açmak veya katılmak için ad zorunludur. İlk girişte yazdığın adı oyun hatırlar. Oturumu açacak kişi oda adını, kapasiteyi ve isteğe bağlı şifreyi belirleyip **Yeni oda aç** seçeneğini kullanır. Sunucu sahibi de kapasiteye dahildir. Tüm yeni odalar sekiz koltuklu Bozkır 630 çekiciyle başlar.
 - **Doğrudan IP** seçeneğinde sunucunun Esc menüsündeki yerel adresi girin. **Oda listesi** modunda iki taraf da bu modu seçtikten sonra **Oda ara** ile odayı bulabilirsiniz. Gerekirse oda şifresini yazıp **Katıl** seçeneğini kullanın. Kişisel hesap şifrenizi kullanmayın.
 - **Ortak klasör** modunda oyun bir ağ bağlantı noktası açmaz. Herkesin zaten okuma, yazma ve oluşturduğu dosyaları kaldırma iznine sahip olduğu güvenilir bir ağ klasörü gerekir. **Bağlantı → Ortak klasör → Klasör** alanına yolu **Ctrl + V** ile yapıştırın. Her iki tarafta aynı paylaşımı ve oda adını seçin. Biriniz odayı açtıktan sonra diğerleri **Katıl** seçeneğini kullanabilir. Oda sahibi ağ kaydını açarken de bu yöntemi seçebilir.
 - Bu mod geçici oyun verilerini paylaşımda tutar. Klasöre erişimi olanlar bu verileri okuyabilir. Yalnızca oyun grubunuzun erişebildiği bir paylaşım kullanın. Yavaş bir paylaşımda gecikme artabilir. Oyun beklenmedik şekilde kapanıp oda adı kullanımda kalırsa yeni bir oda adı seçin. Kalıcı kayıt oda sahibinin bilgisayarındadır.
 - Aynı araca **B** ile binin. Boşta olan ilk takılı koltuğa oturursunuz. Sürücü koltuğu doluysa yolcu koltuğu gerekir. Başka otomobilleri yol boyunca bulabilirsiniz.
 - **Yalnızca sunucu sahibi** ortak dünyayı **Esc → Kaydet** ile kaydeder. Esc, ağdaki dünyayı durdurmaz. Sunucu kapanınca oda kapanır. Kayıtlar menüsünden aynı dünya yeniden açılabilir. Şifre kayda yazılmaz. Misafirler **aynı oyuncu adıyla** dönünce konum, bakış yönü, eldeki eşya, silah ve mermiler, can, açlık, para ve koltuk korunur. Koltuk söküldüyse veya dolduysa oyuncu aracın yakınına iner. Parçalar, kaynaklı cihazlar, sıvılar, boya, çıkartmalar ve toplanmamış paralar ortak dünyada saklanır. Eski sürümlerin kaydetmediği misafir bilgileri geriye dönük yüklenemez.
-- Yalnızca izinli ve güvenilir yerel ağlarda kullanın. Oda keşfi UDP, oyun TCP üzerinden 41738 numaralı bağlantı noktasını kullanır. Cihazlar arası trafiği engelleyen ağlarda tek oyunculu mod çalışmaya devam eder. İnternete açık bir sunucu hizmeti yoktur.
+- Yalnızca izinli ve güvenilir yerel ağlarda kullanın. Oda keşfi UDP, oyun TCP üzerinden 41738 numaralı bağlantı noktasını kullanır. Cihazlar arası trafiği engelleyen ağlarda tek oyunculu mod çalışmaya devam eder.
 
 ## Kayıt ve sorun giderme
 
@@ -233,7 +235,7 @@ Okul paketinde oyun için gereken model verileri bulunur. Düzenlenebilir Blende
 
 ### Yeni sürüm hazırlama
 
-`game/version.py` içindeki sürümü artırıp Windows'ta 64 bit Python 3.14 ile `python -m tools.portable` çalıştır. `python -m tools.update_check` ile geçici klasöre kurulumu ve ana menüye geçişi dene. GitHub'da aynı kod için `vX.Y.Z` etiketiyle kararlı sürüm oluştur. Oluşan `Dustbound-X.Y.Z-Okul-Windows.zip` dosyasını adını değiştirmeden sürüme ekle. Yayından sonra `python -m tools.update_check --live` komutu güncellemeyi GitHub üzerinden geçici klasörde doğrular.
+Windows'ta 64 bit Python 3.14 ile `game/version.py` sürümünü artır. `python -m tools.dev --paket` ve ardından PowerShell'de `.\tools\oneclick.ps1` çalıştır. `.dustbound-dev` içindeki doğrulanmış ZIP, EXE ve `Dustbound-update.json` dosyalarını aynı kodun `vX.Y.Z` etiketli kararlı GitHub sürümüne birlikte ekle. Yayından sonra `python -m tools.update_check --live` ile kurulumu ve ana menüyü doğrula.
 
 Proje dizinindeki denemeler için oyunun Python ortamını kullan. **Baslat.cmd --test** gerçek bir gizli PyRay penceresinde geçici kayıtlarla menü, tuşlar, yükleme ve oda açmayı dener. Diğer testler aşağıdadır.
 

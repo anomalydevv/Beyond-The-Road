@@ -29,7 +29,7 @@ from game.ui import (
 )
 
 RES = [(960, 540), (1280, 720), (1920, 1080)]
-LAN_MODES = ("Doğrudan IP", "Ortak klasör", "Oda listesi")
+LAN_MODES = ("Doğrudan IP", "Ortak klasör", "Oda listesi", "İnternet")
 ERRORS = (OSError, sqlite3.Error, ValueError, KeyError, TypeError, IndexError, OverflowError, RecursionError)
 
 
@@ -189,12 +189,12 @@ class Game:
         try:
             self.values["name"] = network.player_name(self.values["name"])
         except ValueError:
-            self.edit("name", "Yerel ağ için oyuncu adını yaz", back)
+            self.edit("name", "Oyuncu adını yaz", back)
             return False
         return True
 
     def begin(self, kind, slot=1, backup=False, *, as_room=False):
-        if kind in ("join", "host") and not self.require_name("network"):
+        if kind in ("join", "host", "create") and not self.require_name("network"):
             return
         self.pending_world = None
         self.copy_to = None
@@ -222,6 +222,8 @@ class Game:
                     self.copy_to = next(n for n in range(1, len(self.saves) + 2) if n not in self.saves)
                 else:
                     self.values["room"] = self.pending_world.get("room_title", self.values["room"])
+                if self.cfg["lan_mode"] == 3:
+                    self.cfg["lan_mode"] = 0
                 self.go("resume_lan")
                 return
         self.go("loading")
@@ -262,14 +264,16 @@ class Game:
             "Oturum açılıyor",
         ]
         self.ui.progress(
-            "Sunucu bekleniyor" if self.kind == "join" and not self.w else labels[self.stage], self.stage / 4
+            "Sunucu bekleniyor" if self.kind in ("join", "create") and not self.w else labels[self.stage], self.stage / 4
         )
         if self.stage == 0:
             folder = self.values["folder"] if self.cfg["lan_mode"] == 1 else None
-            if self.kind == "join":
+            if self.kind in ("join", "create"):
                 if not self.client:
                     self.client = network.Client(self.values["ip"], self.values["name"], self.values["code"],
-                                                 folder=folder, title=self.values["room"])
+                                                 folder=folder, title=self.values["room"],
+                                                 online=self.cfg["lan_mode"] == 3,
+                                                 create=self.limit if self.kind == "create" else 0)
                 self.client.poll()
                 if not self.client.state:
                     return
@@ -621,7 +625,7 @@ class Game:
         mode = self.cfg["lan_mode"]
         u = self.ui
         if u.button("Bağlantı", x, y, 525, 48, LAN_MODES[mode]):
-            self.cfg["lan_mode"] = (mode + 1) % len(LAN_MODES)
+            self.cfg["lan_mode"] = (mode + 1) % (3 if back == "resume_lan" else len(LAN_MODES))
             self.rooms.clear()
             if self.finder:
                 self.finder.close()
@@ -633,13 +637,17 @@ class Game:
                 self.edit("folder", "Ortak klasör yolu", back)
             u.text("İki bilgisayarda aynı klasörü ve oda adını seç.", x, y + 117, 20, GRAY)
             u.text("Yalnızca izinli ve güvenilir bir paylaşım kullan.", x, y + 146, 20, GRAY)
+        elif mode == 3:
+            u.text("Aynı oda adı ve şifreyle katılın.", x, y + 70, 22, GRAY)
+            u.text("Son kişi çıkınca oda ve ilerleme silinir.", x, y + 106, 21, GRAY)
+            u.text("Kayıtlı dünyalar yerel ağda açılır.", x, y + 142, 21, GRAY)
         elif mode == 0:
             u.text("Odayı açan kişi IP adresini Esc ile görebilir.", x, y + 67, 21, GRAY)
             u.text("Ağ bağlantısına izin yoksa ortak klasörü seç.", x, y + 99, 21, GRAY)
 
     def network_menu(self):
         u = self.ui
-        u.title("Yerel ağ")
+        u.title("Çok oyunculu")
         if self.finder:
             try:
                 data, src = self.finder.recvfrom(1024)
@@ -651,7 +659,7 @@ class Game:
             except (ValueError, TypeError, RecursionError):
                 self.message("Geçersiz oda duyurusu")
         mode = self.cfg["lan_mode"]
-        u.navigation(10 + (mode == 2) + len(self.rooms))
+        u.navigation(10 + (mode == 2) - (mode == 3) + len(self.rooms))
         for j, (k, t) in enumerate((("name", "Oyuncu adı"), ("room", "Oda adı"), ("code", "Oda şifresi"))):
             value = self.values[k] if k != "code" else "•" * len(self.values[k]) or "Yok"
             if k == "name" and not value:
@@ -660,10 +668,13 @@ class Game:
                 self.edit(k, t, "network")
         if u.button("Kapasite", 78, 345, 490, 47, str(self.limit) + " kişi"):
             self.limit = self.limit % 8 + 1 if self.limit < 8 else 2
-        u.text("Kayıtlı karakterin için aynı adla katıl.", 85, 412, 21, GRAY)
+        u.text("Özel oda için şifre belirle." if mode == 3 else "Kayıtlı karakterin için aynı adla katıl.", 85, 412, 21, GRAY)
         if u.button("Yeni oda aç", 78, 448, 490, 48) and self.require_name("network"):
-            self.go("host")
-        if u.button("Kayıttan oda aç", 78, 504, 490, 48, active=bool(self.saves)):
+            if mode == 3:
+                self.begin("create")
+            else:
+                self.go("host")
+        if u.button("Kayıttan oda aç", 78, 504, 490, 48, active=bool(self.saves) and mode != 3):
             self.save_page = 0
             self.go("lan_load")
         self.transport_menu("network", 643, 183)
@@ -676,14 +687,14 @@ class Game:
         for j, (ip, info) in enumerate(self.rooms.items()):
             if u.button(info, 643, 290 + j * 44, 525, 41, ip):
                 self.values["ip"] = ip
-        if mode != 1 and u.button("Sunucu IP adresi", 643, 520, 525, 48, self.values["ip"] or "Gir"):
+        if mode in (0, 2) and u.button("Sunucu IP adresi", 643, 520, 525, 48, self.values["ip"] or "Gir"):
             self.edit("ip", "Sunucu IP adresi", "network")
         if u.button("Katıl", 643, 579, 525, 48):
             if not self.require_name("network"):
                 return
             if mode == 1 and not self.values["folder"]:
                 self.message("Önce ortak klasörü seç")
-            elif mode != 1 and not self.values["ip"]:
+            elif mode in (0, 2) and not self.values["ip"]:
                 self.message("Listeden bir oda seç veya sunucunun IP adresini yaz")
             else:
                 self.begin("join")
@@ -914,6 +925,8 @@ class Game:
                 address = "Ortak klasör   •   " + self.host.title if self.host.room else "IP   " + ips
                 u.text(address, 569, 269, 25, maxw=625)
                 u.text("M   Işınlama menüsü", 569, 598, 23, AMBER)
+            elif self.client.online:
+                u.text("İnternet   •   " + self.client.title, 569, 269, 25, maxw=625)
             for j, p in enumerate(self.w["people"].values()):
                 u.text(p["name"], 569, 317 + j * 33, 22)
         if r.is_key_pressed(r.KEY_ESCAPE):
@@ -1039,7 +1052,7 @@ class Game:
                 self.end()
                 if self.kind == "load":
                     self.go(self.saved_from)
-                if self.kind == "join":
+                if self.kind in ("join", "create"):
                     self.go("network")
             self.message("İşlem başarısız • " + str(exc))
             print(type(exc).__name__, exc)

@@ -35,6 +35,24 @@ class RiderTests(unittest.TestCase):
             self.assertLess(abs(c[field]), .02)
             self.assertEqual(p["car"], "0")
 
+    def test_light_bump_and_lean_keep_rider_on_bike(self):
+        w, p, c = mounted(speed=9, z=-9)
+        c["roll"] = .88
+        for _ in range(90):
+            sim.tick(w, {})
+        self.assertEqual(p["car"], "0")
+        self.assertNotIn("motion", c)
+        self.assertLess(abs(c["speed"]), 2)
+
+    def test_fallen_bike_stops_near_rider(self):
+        w, p, c = mounted(speed=55)
+        c["roll"] = 1.15
+        for _ in range(240):
+            sim.tick(w, {})
+        self.assertFalse(p["car"])
+        self.assertLess(math.hypot(c["x"], c["z"] + 65), 9)
+        self.assertLess(abs(c["speed"]), .5)
+
     def recover(self, w, p):
         self.assertFalse(p["car"] or p["seat"])
         self.assertIn("fall", p)

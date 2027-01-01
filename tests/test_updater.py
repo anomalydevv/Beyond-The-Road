@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,7 +41,7 @@ class Updater(unittest.TestCase):
         self.events = []
 
     def install(self, data, release=None):
-        with patch.object(u, "fetch", return_value=io.BytesIO(data)):
+        with patch.object(u, "fetch", side_effect=lambda *_: io.BytesIO(data)):
             return u.install(release or build(data), self.events.append, self.stop)
 
     def test_newer_stable_asset_only(self):
@@ -75,6 +76,33 @@ class Updater(unittest.TestCase):
             self.assertIn("Mevcut", message)
         with patch.object(u, "fetch", side_effect=HTTPError(u.LATEST, 404, "missing", {}, None)):
             self.assertEqual(u.check(), (None, ""))
+
+    def test_shared_api_quota_uses_release_manifest(self):
+        release = build(b"zip", "0.10.0")
+        data = dict(tag_name="v0.10.0", assets=[dict(
+            name=u.filename(release.version), state="uploaded", size=release.size,
+            digest="sha256:" + release.digest, browser_download_url=release.url)])
+        denied = HTTPError(u.LATEST, 403, "quota", {}, None)
+        with patch.object(u, "fetch", side_effect=[denied, io.BytesIO(json.dumps(data).encode())]) as fetch:
+            self.assertEqual(u.check("0.8.0"), (release, ""))
+            self.assertEqual(fetch.call_args.args[0], u.MIRROR)
+
+    def test_partial_download_restarts_from_empty_file(self):
+        blob = package()
+        with patch.object(u, "fetch", side_effect=[io.BytesIO(blob[:100]), io.BytesIO(blob)]):
+            folder = u.install(build(blob), self.events.append, self.stop)
+        self.assertTrue(u.valid_build(folder, u.VERSION))
+        self.assertIsNone(u.installed("0.0.1"))
+
+    def test_broken_saved_launch_still_checks_for_update(self):
+        with (patch.object(u, "installed", return_value=self.base),
+              patch.object(u, "start", side_effect=OSError),
+              patch.object(u, "check", return_value=(None, "")) as check,
+              patch.object(u.os, "name", "nt")):
+            started, notice = u.launch()
+            check.assert_called_once()
+            self.assertFalse(started)
+            self.assertIn("açılamadı", notice)
 
     def test_installed_only_after_first_frame(self):
         folder = self.install(package())

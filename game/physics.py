@@ -154,11 +154,11 @@ def step_car(w, c, keys, dt):
         dynamics.Body(c).write(True)
     if not trailer and not c.get("motion") and (
         abs(c["side"]) > 6 or c["rise"] > 3 or c["y"] > ground(x, z, w["seed"]) + .22
-        or bike and (abs(c["roll"]) > .8 or abs(c["pitch"]) > .92)
+        or bike and (abs(c["roll"]) > dynamics.BIKE_TIP or abs(c["pitch"]) > 1.18)
     ) and not any(haul.on_ramp(t, c) for t in w.get("trailers", {}).values()):
         dynamics.Body(c).write(True)
     if c.get("motion"):
-        if bike and (abs(c["flip"]) > .8 or abs(c["pitch"]) > .92):
+        if bike and (abs(c["flip"]) > dynamics.BIKE_TIP or abs(c["pitch"]) > 1.18):
             falls.eject(w, c, max(8, hypot(v, c["side"])), dynamics.Body(c).velocity, overturn=True)
         if c["motion"].get("asleep"):
             return

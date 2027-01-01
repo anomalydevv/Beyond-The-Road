@@ -437,7 +437,7 @@ class UI:
             default="0.0 km",
         )
         self.text(distance, 1195, 56, 20, PAPER, 2, 1, 2)
-        buttons = ["Devam et", "Yeni oyun", "Yerel ağ", "Kayıtlar", "Ayarlar", "Çıkış"]
+        buttons = ["Devam et", "Yeni oyun", "Çok oyunculu", "Kayıtlar", "Ayarlar", "Çıkış"]
         if not exists and self.focus == 0:
             self.focus = 5 if r.is_key_pressed(r.KEY_UP) else 1
         for j, b in enumerate(buttons):
